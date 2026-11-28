@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Spelling Bee</title>
+<meta name="theme-color" content="#FFD23F">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Spelling Bee">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- Home -->
+<section id="home" class="screen active">
+  <header class="home-head">
+    <button id="logo" class="logo" aria-label="Spelling Bee (hold for grown-up settings)">
+      <img src="icons/bee.svg" alt="">
+    </button>
+    <h1>Spelling Bee</h1>
+  </header>
+  <div class="level-card">
+    <div class="level-label">Level</div>
+    <div id="homeLevel" class="level-num">1</div>
+    <div id="homeStars" class="stars"></div>
+  </div>
+  <button id="startBtn" class="big-btn">Play ▶</button>
+  <div class="home-stats">
+    <div><b id="statLearned">0</b> of <b id="statTotal">0</b> words learned</div>
+    <div><b id="statToday">0</b> words today</div>
+    <div id="statCountdown"></div>
+  </div>
+</section>
+
+<!-- Play -->
+<section id="play" class="screen">
+  <div class="topbar">
+    <button id="homeBtn" class="icon-btn" aria-label="Home">🏠</button>
+    <div class="timer">
+      <div class="timer-track"><div id="timerBar" class="timer-bar"></div></div>
+      <div id="timerText" class="timer-text">5:00</div>
+    </div>
+    <div id="levelBadge" class="level-badge">L1</div>
+  </div>
+
+  <div class="picture-wrap">
+    <div class="pic-card">
+      <div id="picture" class="picture"></div>
+      <button id="speakBtn" class="speak-btn" aria-label="Say the word">🔊</button>
+    </div>
+    <div id="burst" class="burst"></div>
+  </div>
+
+  <div id="message" class="message"></div>
+  <div id="slots" class="slots"></div>
+  <div id="tiles" class="tiles"></div>
+
+  <div class="actions">
+    <button id="undoBtn" class="act-btn" aria-label="Undo">↩︎ Undo</button>
+    <button id="clearBtn" class="act-btn" aria-label="Clear">✖ Clear</button>
+  </div>
+</section>
+
+<!-- Level change overlay -->
+<div id="levelOverlay" class="overlay">
+  <div class="overlay-card">
+    <div id="lvlEmoji" class="overlay-emoji">🎉</div>
+    <h2 id="lvlTitle">Level up!</h2>
+    <p id="lvlText"></p>
+    <button id="lvlBtn" class="big-btn">OK</button>
+  </div>
+</div>
+
+<!-- Grown-up settings (hold the bee on the home screen) -->
+<section id="settings" class="screen">
+  <div class="settings-head">
+    <button id="settingsBack" class="icon-btn" aria-label="Back">←</button>
+    <h2>Grown-up settings</h2>
+  </div>
+  <div class="settings-body">
+    <h3>Level</h3>
+    <div id="levelPick" class="level-pick"></div>
+    <p class="hint">Levels change by themselves: up after 8 of the last 10 words are right first time, down after 5 misses in 10.</p>
+
+    <h3>Options</h3>
+    <label class="toggle"><input type="checkbox" id="optSpeak"> Say each new word out loud</label>
+    <label class="toggle"><input type="checkbox" id="optSound"> Sounds</label>
+
+    <h3>Needs practice</h3>
+    <div id="hardWords" class="hard-words"></div>
+
+    <h3>Progress</h3>
+    <div id="boxSummary" class="hint"></div>
+    <button id="resetBtn" class="danger-btn">Reset all progress</button>
+
+    <h3>About</h3>
+    <p class="hint" id="offlineState">Checking offline status…</p>
+    <p class="hint">Pictures: <a href="https://openmoji.org" target="_blank" rel="noopener">OpenMoji</a>, the open-source emoji project, licensed CC BY-SA 4.0. A few pictures were drawn for this app.</p>
+  </div>
+</section>
+
+<script src="words.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

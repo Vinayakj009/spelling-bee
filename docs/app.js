@@ -1,0 +1,493 @@
+/* Spelling Bee practice app. Plain JavaScript, no build step, works offline. */
+(() => {
+  'use strict';
+
+  // ---------- Config ----------
+  const LEVELS = {
+    1: { maxLen: 4, traps: 0, minutes: 5, label: 'Short words' },
+    2: { maxLen: 5, traps: 0, minutes: 4, label: 'Words up to 5 letters' },
+    3: { maxLen: 6, traps: 2, minutes: 3, label: 'Longer words, and 2 trick letters' },
+    4: { maxLen: 99, traps: 4, minutes: 2, label: 'All the words, and 4 trick letters' },
+    5: { maxLen: 99, traps: 'az', minutes: 1, label: 'All the words, with every letter A to Z' },
+  };
+  const MAX_LEVEL = 5;
+  const WINDOW = 10, UP_AT = 8, DOWN_AT = 5;
+  const BOX_WEIGHT = [0, 5, 4, 3, 2, 1];
+  const NEW_BATCH = 5;
+  const BEE_DAY = new Date(2026, 11, 12); // 12 December 2026
+  const STORE = 'spellingbee.v1';
+  const LOOKALIKE = {
+    A: 'EO', B: 'DP', C: 'KS', D: 'BP', E: 'AI', F: 'TV', G: 'JQ', H: 'NM', I: 'LJ', J: 'GI', K: 'CX', L: 'IT', M: 'NW',
+    N: 'MH', O: 'UQ', P: 'BQ', Q: 'GO', R: 'NP', S: 'CZ', T: 'FL', U: 'OV', V: 'WU', W: 'VM', X: 'KZ', Y: 'IV', Z: 'SX',
+  };
+  const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
+
+  const WORDS = (window.WORDS || []).map((o) => ({ ...o, up: o.w.toUpperCase() }));
+  const byWord = Object.fromEntries(WORDS.map((o) => [o.w, o]));
+
+  // ---------- Saved progress ----------
+  const defaults = () => ({ level: 1, recent: [], boxes: {}, stats: {}, settings: { autoSpeak: false, sound: true }, today: { date: '', words: 0 } });
+  let S = load();
+  function load() {
+    try {
+      const s = JSON.parse(localStorage.getItem(STORE));
+      if (s && typeof s === 'object') return { ...defaults(), ...s, settings: { ...defaults().settings, ...(s.settings || {}) } };
+    } catch (e) { /* ignore */ }
+    return defaults();
+  }
+  function save() { try { localStorage.setItem(STORE, JSON.stringify(S)); } catch (e) { /* ignore */ } }
+
+  // ---------- Helpers ----------
+  const $ = (id) => document.getElementById(id);
+  const rand = (n) => Math.floor(Math.random() * n);
+  const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = rand(i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+  const todayKey = () => new Date().toISOString().slice(0, 10);
+  const fmt = (ms) => { const s = Math.max(0, Math.ceil(ms / 1000)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  function show(id) {
+    document.querySelectorAll('.screen').forEach((s) => s.classList.toggle('active', s.id === id));
+  }
+
+  // ---------- Sound (generated, no files) ----------
+  let actx = null;
+  function tone(freq, start, dur, type = 'sine', vol = 0.18) {
+    if (!S.settings.sound) return;
+    try {
+      actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+      if (actx.state === 'suspended') actx.resume();
+      const t = actx.currentTime + start;
+      const o = actx.createOscillator(), g = actx.createGain();
+      o.type = type; o.frequency.value = freq;
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(vol, t + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+      o.connect(g).connect(actx.destination);
+      o.start(t); o.stop(t + dur + 0.05);
+    } catch (e) { /* no audio */ }
+  }
+  const sfx = {
+    tap: () => tone(660, 0, 0.08, 'triangle', 0.12),
+    back: () => tone(420, 0, 0.08, 'triangle', 0.1),
+    right: () => [523, 659, 784, 1047].forEach((f, i) => tone(f, i * 0.09, 0.25)),
+    wrong: () => { tone(300, 0, 0.25, 'sine', 0.15); tone(240, 0.18, 0.35, 'sine', 0.15); },
+    level: () => [523, 659, 784, 659, 784, 1047].forEach((f, i) => tone(f, i * 0.12, 0.3, 'triangle')),
+    tick: () => tone(880, 0, 0.05, 'square', 0.04),
+  };
+
+  // ---------- Speech (phone's built-in voice) ----------
+  let voice = null;
+  function pickVoice() {
+    if (!('speechSynthesis' in window)) return;
+    const vs = speechSynthesis.getVoices();
+    voice = vs.find((v) => /en[-_]IN/i.test(v.lang)) || vs.find((v) => /en[-_]GB/i.test(v.lang)) || vs.find((v) => /^en/i.test(v.lang)) || null;
+  }
+  if ('speechSynthesis' in window) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
+  function say(text, rate = 0.8) {
+    if (!('speechSynthesis' in window)) return Promise.resolve();
+    return new Promise((resolve) => {
+      speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      if (voice) u.voice = voice;
+      u.lang = voice ? voice.lang : 'en-IN';
+      u.rate = rate;
+      u.onend = u.onerror = () => resolve();
+      speechSynthesis.speak(u);
+      setTimeout(resolve, 6000);
+    });
+  }
+
+  // ---------- Choosing the next word (Leitner boxes) ----------
+  const session = { count: 0, last: null, again: [] };
+  const poolFor = (lvl) => WORDS.filter((o) => o.up.length <= LEVELS[lvl].maxLen);
+
+  function nextWord() {
+    session.count++;
+    // A word missed in this session comes back after 2 to 4 other words.
+    const due = session.again.findIndex((a) => a.at <= session.count && a.w !== session.last);
+    if (due >= 0) return byWord[session.again.splice(due, 1)[0].w];
+
+    const pool = poolFor(S.level);
+    // Bring in new words a few at a time, while fewer than NEW_BATCH are still being learned.
+    const learning = pool.filter((o) => S.boxes[o.w] === 1).length;
+    const unseen = shuffle(pool.filter((o) => !S.boxes[o.w]));
+    for (let i = 0; i < NEW_BATCH - learning && i < unseen.length; i++) S.boxes[unseen[i].w] = 1;
+
+    let cands = pool.filter((o) => S.boxes[o.w] && o.w !== session.last);
+    if (!cands.length) cands = pool.filter((o) => o.w !== session.last);
+    const total = cands.reduce((t, o) => t + BOX_WEIGHT[S.boxes[o.w] || 1], 0);
+    let r = Math.random() * total;
+    for (const o of cands) { r -= BOX_WEIGHT[S.boxes[o.w] || 1]; if (r <= 0) return o; }
+    return cands[cands.length - 1];
+  }
+
+  // Called once per word, with the result of the first try.
+  function record(w, firstTryRight) {
+    const st = (S.stats[w] = S.stats[w] || { right: 0, miss: 0 });
+    if (firstTryRight) { st.right++; S.boxes[w] = Math.min(5, (S.boxes[w] || 1) + 1); }
+    else {
+      st.miss++; S.boxes[w] = 1;
+      session.again = session.again.filter((a) => a.w !== w);
+      session.again.push({ w, at: session.count + 3 + rand(3) });
+    }
+    if (S.today.date !== todayKey()) S.today = { date: todayKey(), words: 0 };
+    S.today.words++;
+    S.recent.push(!!firstTryRight);
+    if (S.recent.length > WINDOW) S.recent.shift();
+    save();
+  }
+
+  function levelChange() {
+    const rights = S.recent.filter(Boolean).length;
+    const misses = S.recent.length - rights;
+    if (rights >= UP_AT && S.level < MAX_LEVEL) return +1;
+    if (misses >= DOWN_AT && S.level > 1) return -1;
+    return 0;
+  }
+
+  // ---------- Tiles ----------
+  function buildTiles(up, lvl) {
+    const traps = LEVELS[lvl].traps;
+    if (traps === 'az') return ALPHABET.map((l) => ({ l, used: false }));
+    const letters = up.split('');
+    const extra = [];
+    if (traps) {
+      const inWord = new Set(letters);
+      const like = shuffle([...new Set(letters.flatMap((l) => (LOOKALIKE[l] || '').split('')))].filter((l) => !inWord.has(l)));
+      const other = shuffle(ALPHABET.filter((l) => !inWord.has(l) && !like.includes(l)));
+      extra.push(...[...like, ...other].slice(0, traps));
+    }
+    let tiles;
+    let guard = 0;
+    do { tiles = shuffle([...letters, ...extra]); } while (tiles.join('').startsWith(up) && ++guard < 20);
+    return tiles.map((l) => ({ l, used: false }));
+  }
+
+  // ---------- Round state ----------
+  let R = null; // current round
+
+  function startRound() {
+    const o = nextWord();
+    session.last = o.w;
+    R = {
+      o, up: o.up, lvl: S.level, attempt: 1, locked: false, recorded: false,
+      tiles: buildTiles(o.up, S.level), slots: Array(o.up.length).fill(null), history: [],
+      limit: LEVELS[S.level].minutes * 60000, elapsed: 0, lastTick: performance.now(), lastSec: null,
+    };
+    renderPicture();
+    renderAll();
+    setMessage('');
+    $('levelBadge').textContent = 'L' + S.level;
+    if (S.settings.autoSpeak || !o.pic) setTimeout(() => say(o.w), 300);
+  }
+
+  function renderPicture() {
+    const pic = $('picture');
+    pic.innerHTML = '';
+    if (R.o.pic) {
+      const img = new Image();
+      img.src = R.o.pic; img.alt = '';
+      pic.appendChild(img);
+    } else {
+      pic.innerHTML = '<div class="no-pic">👂</div>';
+    }
+  }
+
+  function renderAll() { renderSlots(); renderTiles(); }
+
+  function renderSlots(marks) {
+    const el = $('slots');
+    el.innerHTML = '';
+    R.slots.forEach((s, i) => {
+      const d = document.createElement('button');
+      d.className = 'slot' + (s ? ' filled' : '') + (marks ? ' ' + marks[i] : '');
+      d.textContent = s ? s.l : '';
+      d.setAttribute('aria-label', s ? 'Letter ' + s.l : 'Empty');
+      d.onclick = () => tapSlot(i);
+      el.appendChild(d);
+    });
+  }
+
+  function renderTiles() {
+    const el = $('tiles');
+    const n = R.tiles.length;
+    const cols = n > 16 ? 6 : n > 12 ? 5 : n > 8 ? Math.ceil(n / 3) : Math.min(4, n) || 4;
+    const gap = 8;
+    const avail = Math.min(document.documentElement.clientWidth - 32, 480);
+    const size = Math.floor(Math.min(76, (avail - gap * (cols - 1)) / cols));
+    el.style.gridTemplateColumns = `repeat(${cols}, ${size}px)`;
+    el.innerHTML = '';
+    R.tiles.forEach((t, i) => {
+      const b = document.createElement('button');
+      b.className = 'tile' + (t.used ? ' used' : '');
+      b.textContent = t.l;
+      b.setAttribute('aria-label', 'Letter ' + t.l);
+      b.onclick = () => tapTile(i);
+      el.appendChild(b);
+    });
+  }
+
+  function setMessage(text, cls = '') {
+    const m = $('message');
+    m.textContent = text;
+    m.className = 'message ' + cls;
+  }
+
+  // ---------- Interaction ----------
+  const reusable = () => LEVELS[R.lvl].traps === 'az';
+
+  function tapTile(i) {
+    if (!R || R.locked) return;
+    const t = R.tiles[i];
+    if (t.used) return;
+    const slot = R.slots.findIndex((s) => !s);
+    if (slot < 0) return;
+    R.slots[slot] = { l: t.l, tile: i };
+    if (!reusable()) t.used = true;
+    R.history.push(slot);
+    sfx.tap();
+    renderAll();
+    if (R.slots.every(Boolean)) check();
+  }
+
+  function freeSlot(i) {
+    const s = R.slots[i];
+    if (!s) return;
+    R.tiles[s.tile].used = false;
+    R.slots[i] = null;
+    R.history = R.history.filter((h) => h !== i);
+  }
+
+  function tapSlot(i) {
+    if (!R || R.locked || !R.slots[i]) return;
+    freeSlot(i); sfx.back(); renderAll();
+  }
+  function undo() {
+    if (!R || R.locked || !R.history.length) return;
+    freeSlot(R.history[R.history.length - 1]); sfx.back(); renderAll();
+  }
+  function clearAll() {
+    if (!R || R.locked) return;
+    R.slots.forEach((_, i) => freeSlot(i)); sfx.back(); renderAll();
+  }
+
+  async function check() {
+    R.locked = true;
+    const answer = R.slots.map((s) => s.l).join('');
+    const round = R;
+    if (answer === R.up) {
+      if (!R.recorded) { record(R.o.w, R.attempt === 1); R.recorded = true; }
+      renderSlots(R.slots.map(() => 'right'));
+      sfx.right();
+      celebrate();
+      setMessage(R.attempt === 1 ? pick(['Great job!', 'Super!', 'You got it!', 'Well done!', 'Amazing!']) : 'Yes! Well done!', 'good');
+      await sleep(1600);
+      if (round === R) finishWord();
+      return;
+    }
+    // Wrong
+    renderSlots(R.slots.map((s, i) => (s.l === R.up[i] ? 'right' : 'wrong')));
+    sfx.wrong();
+    setMessage('Not quite…', 'oops');
+    if (!R.recorded) { record(R.o.w, false); R.recorded = true; }
+    await sleep(1200);
+    if (round !== R) return;
+    await reveal();
+    if (round !== R) return;
+    if (R.attempt === 1) {
+      R.attempt = 2;
+      R.tiles = buildTiles(R.up, R.lvl);
+      R.slots = R.slots.map(() => null);
+      R.history = [];
+      R.locked = false;
+      R.lastTick = performance.now();
+      setMessage('Try again!', '');
+      renderAll();
+    } else {
+      finishWord();
+    }
+  }
+
+  // Show the right spelling for about 3 seconds, and spell it aloud.
+  async function reveal() {
+    R.paused = true;
+    const old = R.slots;
+    R.slots = R.up.split('').map((l) => ({ l, tile: -1 }));
+    renderSlots(R.slots.map(() => 'reveal'));
+    setMessage('It is spelled like this:', '');
+    const spoken = say(R.o.w + '. ' + R.up.split('').join(', ') + '.', 0.75);
+    await Promise.all([sleep(3200), spoken]);
+    R.slots = old;
+    R.paused = false;
+    R.lastTick = performance.now();
+  }
+
+  async function timeUp() {
+    if (R.locked) return;
+    R.locked = true;
+    setMessage("Time's up!", 'oops');
+    sfx.wrong();
+    if (!R.recorded) { record(R.o.w, false); R.recorded = true; }
+    const round = R;
+    await sleep(900);
+    if (round !== R) return;
+    await reveal();
+    if (round === R) finishWord();
+  }
+
+  function finishWord() {
+    const change = levelChange();
+    if (change) {
+      S.level += change;
+      S.recent = [];
+      save();
+      showLevelChange(change);
+    } else {
+      startRound();
+    }
+  }
+
+  function showLevelChange(change) {
+    R = null;
+    const up = change > 0;
+    $('lvlEmoji').textContent = up ? '🏆' : '🌈';
+    $('lvlTitle').textContent = up ? 'Level up!' : "Let's practise!";
+    $('lvlText').textContent = up
+      ? `You are now on Level ${S.level}. ${LEVELS[S.level].label}.`
+      : `Let's do some Level ${S.level} words for a while. You're doing great!`;
+    $('levelOverlay').classList.add('active');
+    if (up) { sfx.level(); say('Level up!'); }
+  }
+
+  const pick = (a) => a[rand(a.length)];
+  function celebrate() {
+    const b = $('burst');
+    b.innerHTML = '';
+    const bits = ['⭐', '🌟', '✨', '🎉', '🐝', '💛'];
+    for (let i = 0; i < 14; i++) {
+      const s = document.createElement('span');
+      const ang = (Math.PI * 2 * i) / 14;
+      const dist = 110 + rand(60);
+      s.textContent = pick(bits);
+      s.style.setProperty('--dx', Math.cos(ang) * dist + 'px');
+      s.style.setProperty('--dy', Math.sin(ang) * dist + 'px');
+      s.style.setProperty('--rot', rand(360) - 180 + 'deg');
+      b.appendChild(s);
+    }
+    setTimeout(() => (b.innerHTML = ''), 1200);
+  }
+
+  // ---------- Timer (pauses when the app is hidden) ----------
+  function tick() {
+    requestAnimationFrame(tick);
+    if (!R || !$('play').classList.contains('active')) return;
+    const now = performance.now();
+    if (!R.locked && !R.paused && !document.hidden) R.elapsed += now - R.lastTick;
+    R.lastTick = now;
+    const left = R.limit - R.elapsed;
+    const frac = Math.max(0, left / R.limit);
+    const bar = $('timerBar');
+    bar.style.width = frac * 100 + '%';
+    bar.classList.toggle('low', frac < 0.3 && frac >= 0.1);
+    bar.classList.toggle('critical', frac < 0.1);
+    const txt = fmt(left);
+    if (txt !== R.lastSec) {
+      $('timerText').textContent = txt;
+      if (left < 10500 && left > 0 && !R.locked) sfx.tick();
+      R.lastSec = txt;
+    }
+    if (left <= 0 && !R.locked) timeUp();
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (R) R.lastTick = performance.now();
+    if (document.hidden && 'speechSynthesis' in window) speechSynthesis.cancel();
+  });
+
+  // ---------- Home ----------
+  function renderHome() {
+    $('homeLevel').textContent = S.level;
+    $('homeStars').textContent = '★'.repeat(S.level) + '☆'.repeat(MAX_LEVEL - S.level);
+    $('statLearned').textContent = WORDS.filter((o) => (S.boxes[o.w] || 0) >= 3).length;
+    $('statTotal').textContent = WORDS.length;
+    $('statToday').textContent = S.today.date === todayKey() ? S.today.words : 0;
+    const days = Math.ceil((BEE_DAY - new Date(new Date().toDateString())) / 86400000);
+    $('statCountdown').textContent = days > 1 ? `${days} days to the spelling bee 🐝` : days === 1 ? 'Spelling bee is tomorrow! 🐝' : days === 0 ? 'Spelling bee day! Good luck! 🍀' : '';
+  }
+
+  function goHome() {
+    R = null;
+    if ('speechSynthesis' in window) speechSynthesis.cancel();
+    renderHome();
+    show('home');
+  }
+
+  // ---------- Settings (hold the bee for 1.5 s) ----------
+  function renderSettings() {
+    const lp = $('levelPick');
+    lp.innerHTML = '';
+    for (let l = 1; l <= MAX_LEVEL; l++) {
+      const b = document.createElement('button');
+      b.textContent = l;
+      b.className = l === S.level ? 'on' : '';
+      b.onclick = () => { S.level = l; S.recent = []; save(); renderSettings(); };
+      lp.appendChild(b);
+    }
+    $('optSpeak').checked = S.settings.autoSpeak;
+    $('optSound').checked = S.settings.sound;
+    const hard = Object.entries(S.stats).filter(([, s]) => s.miss > 0)
+      .sort((a, b) => b[1].miss - b[1].right / 2 - (a[1].miss - a[1].right / 2)).slice(0, 20);
+    $('hardWords').innerHTML = hard.length
+      ? hard.map(([w, s]) => `<span>${w} <b>✗${s.miss}</b> ✓${s.right}</span>`).join('')
+      : '<p class="hint">No missed words yet.</p>';
+    const counts = [0, 0, 0, 0, 0, 0];
+    WORDS.forEach((o) => counts[S.boxes[o.w] || 0]++);
+    $('boxSummary').textContent = `Not started: ${counts[0]} · Box 1: ${counts[1]} · Box 2: ${counts[2]} · Box 3: ${counts[3]} · Box 4: ${counts[4]} · Box 5 (known well): ${counts[5]}`;
+    offlineStatus();
+  }
+
+  async function offlineStatus() {
+    const el = $('offlineState');
+    if (!('serviceWorker' in navigator)) { el.textContent = 'This browser cannot save the app for offline use.'; return; }
+    const reg = await navigator.serviceWorker.getRegistration();
+    if (!reg || !reg.active) { el.textContent = 'Not saved for offline use yet. Open the app once with internet (over https).'; return; }
+    const keys = await caches.keys();
+    const key = keys.find((k) => k.startsWith('spelling-bee-'));
+    el.textContent = key ? `Ready to use offline (version ${key.replace('spelling-bee-', '')}).` : 'Saving for offline use…';
+  }
+
+  function holdToOpen(el, ms, fn) {
+    let t = null;
+    const start = (e) => { e.preventDefault(); t = setTimeout(() => { t = null; fn(); }, ms); };
+    const cancel = () => { if (t) { clearTimeout(t); t = null; } };
+    el.addEventListener('touchstart', start, { passive: false });
+    el.addEventListener('mousedown', start);
+    ['touchend', 'touchcancel', 'mouseup', 'mouseleave'].forEach((ev) => el.addEventListener(ev, cancel));
+  }
+
+  // ---------- Wire up ----------
+  $('startBtn').onclick = () => { show('play'); startRound(); };
+  $('homeBtn').onclick = goHome;
+  $('speakBtn').onclick = () => R && say(R.o.w);
+  $('undoBtn').onclick = undo;
+  $('clearBtn').onclick = clearAll;
+  $('lvlBtn').onclick = () => { $('levelOverlay').classList.remove('active'); startRound(); };
+  holdToOpen($('logo'), 1500, () => { renderSettings(); show('settings'); });
+  $('settingsBack').onclick = goHome;
+  $('optSpeak').onchange = (e) => { S.settings.autoSpeak = e.target.checked; save(); };
+  $('optSound').onchange = (e) => { S.settings.sound = e.target.checked; save(); };
+  $('resetBtn').onclick = () => {
+    if (confirm('Reset all progress? Levels and word history will be cleared.')) { S = defaults(); save(); renderSettings(); }
+  };
+  document.addEventListener('contextmenu', (e) => e.preventDefault());
+  window.addEventListener('resize', () => R && renderTiles());
+
+  renderHome();
+  requestAnimationFrame(tick);
+
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
+
+  // For automated tests only.
+  window.__sb = { get state() { return S; }, get round() { return R; }, session, LEVELS };
+})();
