@@ -28,7 +28,7 @@
   const byWord = Object.fromEntries(WORDS.map((o) => [o.w, o]));
 
   // ---------- Saved progress ----------
-  const defaults = () => ({ level: 1, recent: [], boxes: {}, stats: {}, settings: { autoSpeak: false, sound: true }, today: { date: '', words: 0 } });
+  const defaults = () => ({ level: 1, recent: [], boxes: {}, stats: {}, streak: 0, bestStreak: 0, settings: { autoSpeak: false, sound: true, sessionMin: 20 }, today: { date: '', words: 0 } });
   let S = load();
   function load() {
     try {
@@ -68,7 +68,27 @@
       o.start(t); o.stop(t + dur + 0.05);
     } catch (e) { /* no audio */ }
   }
+  // Brass-like note for the streak horns.
+  function horn(freq, start, dur) {
+    if (!S.settings.sound) return;
+    try {
+      actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+      if (actx.state === 'suspended') actx.resume();
+      const t = actx.currentTime + start;
+      const f = actx.createBiquadFilter(), g = actx.createGain();
+      f.type = 'lowpass'; f.frequency.setValueAtTime(600, t); f.frequency.linearRampToValueAtTime(2600, t + 0.08);
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.16, t + 0.05);
+      g.gain.setValueAtTime(0.16, t + dur - 0.08); g.gain.linearRampToValueAtTime(0, t + dur);
+      f.connect(g).connect(actx.destination);
+      [1, 1.005, 0.5].forEach((m) => {
+        const o = actx.createOscillator();
+        o.type = 'sawtooth'; o.frequency.value = freq * m;
+        o.connect(f); o.start(t); o.stop(t + dur + 0.05);
+      });
+    } catch (e) { /* no audio */ }
+  }
   const sfx = {
+    horns: () => [[392, 0, 0.18], [392, 0.2, 0.18], [523, 0.4, 0.3], [659, 0.72, 0.3], [784, 1.04, 0.7]].forEach(([f, st, d]) => horn(f, st, d)),
     tap: () => tone(660, 0, 0.08, 'triangle', 0.12),
     back: () => tone(420, 0, 0.08, 'triangle', 0.1),
     right: () => [523, 659, 784, 1047].forEach((f, i) => tone(f, i * 0.09, 0.25)),
@@ -126,14 +146,21 @@
   // Called once per word, with the result of the first try.
   function record(w, firstTryRight) {
     const st = (S.stats[w] = S.stats[w] || { right: 0, miss: 0 });
-    if (firstTryRight) { st.right++; S.boxes[w] = Math.min(5, (S.boxes[w] || 1) + 1); }
-    else {
+    if (firstTryRight) {
+      st.right++; S.boxes[w] = Math.min(5, (S.boxes[w] || 1) + 1);
+      S.streak++;
+      S.bestStreak = Math.max(S.bestStreak, S.streak);
+      if (P) P.best = Math.max(P.best, S.streak);
+    } else {
+      S.streak = 0;
       st.miss++; S.boxes[w] = 1;
       session.again = session.again.filter((a) => a.w !== w);
       session.again.push({ w, at: session.count + 3 + rand(3) });
     }
     if (S.today.date !== todayKey()) S.today = { date: todayKey(), words: 0 };
     S.today.words++;
+    if (P) P.words++;
+    renderStreak();
     S.recent.push(!!firstTryRight);
     if (S.recent.length > WINDOW) S.recent.shift();
     save();
@@ -308,10 +335,13 @@
     if (answer === R.up) {
       if (!R.recorded) { record(R.o.w, R.attempt === 1); R.recorded = true; }
       renderSlots(R.slots.map(() => 'right'));
-      sfx.right();
-      celebrate();
-      setMessage(R.attempt === 1 ? pick(['Great job!', 'Super!', 'You got it!', 'Well done!', 'Amazing!']) : 'Yes! Well done!', 'good');
-      await sleep(1600);
+      // Streak of 2, 4, 8, 16 ... in a row: horns!
+      const st = S.streak;
+      const doubled = R.attempt === 1 && st >= 2 && (st & (st - 1)) === 0;
+      if (doubled) { sfx.horns(); celebrate(true); $('streak').classList.add('boom'); setTimeout(() => $('streak').classList.remove('boom'), 1500); }
+      else { sfx.right(); celebrate(); }
+      setMessage(doubled ? `🎺 ${st} in a row! 🎺` : R.attempt === 1 ? pick(['Great job!', 'Super!', 'You got it!', 'Well done!', 'Amazing!']) : 'Yes! Well done!', 'good');
+      await sleep(doubled ? 2200 : 1600);
       if (round === R) finishWord();
       return;
     }
@@ -370,6 +400,7 @@
   }
 
   function finishWord() {
+    if (P && P.left <= 0) { sessionDone(); return; }
     const change = levelChange();
     if (change) {
       S.level += change;
@@ -383,6 +414,7 @@
 
   function showLevelChange(change) {
     R = null;
+    overlayMode = 'level';
     const up = change > 0;
     $('lvlEmoji').textContent = up ? '🏆' : '🌈';
     $('lvlTitle').textContent = up ? 'Level up!' : "Let's practise!";
@@ -394,13 +426,14 @@
   }
 
   const pick = (a) => a[rand(a.length)];
-  function celebrate() {
+  function celebrate(big) {
     const b = $('burst');
     b.innerHTML = '';
-    const bits = ['⭐', '🌟', '✨', '🎉', '🐝', '💛'];
-    for (let i = 0; i < 14; i++) {
+    const bits = big ? ['🎺', '🎉', '🔥', '⭐', '🏆'] : ['⭐', '🌟', '✨', '🎉', '🐝', '💛'];
+    const n = big ? 24 : 14;
+    for (let i = 0; i < n; i++) {
       const s = document.createElement('span');
-      const ang = (Math.PI * 2 * i) / 14;
+      const ang = (Math.PI * 2 * i) / n;
       const dist = 110 + rand(60);
       s.textContent = pick(bits);
       s.style.setProperty('--dx', Math.cos(ang) * dist + 'px');
@@ -412,10 +445,20 @@
   }
 
   // ---------- Timer (pauses when the app is hidden) ----------
+  let lastFrame = performance.now();
   function tick() {
     requestAnimationFrame(tick);
-    if (!R || !$('play').classList.contains('active')) return;
     const now = performance.now();
+    const dt = now - lastFrame;
+    lastFrame = now;
+    // Practice session clock: runs while on the play screen and the app is visible.
+    if (P && P.left > 0 && $('play').classList.contains('active') && !document.hidden && !$('levelOverlay').classList.contains('active')) {
+      P.left -= Math.min(dt, 1000);
+      const t = fmt(P.left);
+      if (t !== P.shown) { $('sessionText').textContent = t; P.shown = t; }
+      if (P.left <= 0) { P.left = 0; $('sessionText').textContent = '0:00'; if (!R) sessionDone(); }
+    }
+    if (!R || !$('play').classList.contains('active')) return;
     if (!R.locked && !R.paused && !document.hidden) R.elapsed += now - R.lastTick;
     R.lastTick = now;
     const left = R.limit - R.elapsed;
@@ -448,10 +491,46 @@
     $('statCountdown').textContent = days > 1 ? `${days} days to the spelling bee 🐝` : days === 1 ? 'Spelling bee is tomorrow! 🐝' : days === 0 ? 'Spelling bee day! Good luck! 🍀' : '';
   }
 
+  // ---------- Practice session (e.g. 20 minutes) ----------
+  let P = null; // { left, words, best }
+  let overlayMode = 'level';
+
+  function renderStreak() {
+    $('streakNum').textContent = S.streak;
+  }
+
+  function renderSessionPick() {
+    $('sessionMin').textContent = S.settings.sessionMin;
+    $('startBtn').textContent = P && P.left > 0 ? 'Continue ▶' : 'Play ▶';
+    $('sessionLeft').textContent = P && P.left > 0 ? `${fmt(P.left)} left in this practice` : '';
+  }
+
+  function startPlay() {
+    if (!P || P.left <= 0) P = { left: S.settings.sessionMin * 60000, words: 0, best: S.streak, shown: '' };
+    $('sessionText').textContent = fmt(P.left);
+    renderStreak();
+    show('play');
+    startRound();
+  }
+
+  function sessionDone() {
+    R = null;
+    overlayMode = 'done';
+    if ('speechSynthesis' in window) speechSynthesis.cancel();
+    $('lvlEmoji').textContent = '🎉';
+    $('lvlTitle').textContent = 'Practice done!';
+    $('lvlText').textContent = `${P.words} words in ${S.settings.sessionMin} minutes. Best streak: ${P.best} in a row. Time for a break!`;
+    $('levelOverlay').classList.add('active');
+    sfx.level();
+    say('Practice done! Well done!');
+    P = null;
+  }
+
   function goHome() {
     R = null;
     if ('speechSynthesis' in window) speechSynthesis.cancel();
     renderHome();
+    renderSessionPick();
     show('home');
   }
 
@@ -499,13 +578,19 @@
   }
 
   // ---------- Wire up ----------
-  $('startBtn').onclick = () => { show('play'); startRound(); };
+  $('startBtn').onclick = startPlay;
+  const stepMin = (d) => { S.settings.sessionMin = Math.min(60, Math.max(5, S.settings.sessionMin + d)); save(); if (P) P = null; renderSessionPick(); };
+  $('minLess').onclick = () => stepMin(-5);
+  $('minMore').onclick = () => stepMin(5);
   $('homeBtn').onclick = goHome;
   $('speakBtn').onclick = () => R && say(R.o.w);
   $('undoBtn').onclick = undo;
   $('clearBtn').onclick = clearAll;
   $('doneBtn').onclick = done;
-  $('lvlBtn').onclick = () => { $('levelOverlay').classList.remove('active'); startRound(); };
+  $('lvlBtn').onclick = () => {
+    $('levelOverlay').classList.remove('active');
+    if (overlayMode === 'done') goHome(); else startRound();
+  };
   holdToOpen($('logo'), 1500, () => { renderSettings(); show('settings'); });
   $('settingsBack').onclick = goHome;
   $('optSpeak').onchange = (e) => { S.settings.autoSpeak = e.target.checked; save(); };
@@ -517,6 +602,7 @@
   window.addEventListener('resize', () => R && renderTiles());
 
   renderHome();
+  renderSessionPick();
   requestAnimationFrame(tick);
 
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
@@ -524,5 +610,5 @@
   }
 
   // For automated tests only.
-  window.__sb = { get state() { return S; }, get round() { return R; }, session, LEVELS };
+  window.__sb = { get state() { return S; }, get round() { return R; }, get practice() { return P; }, session, LEVELS };
 })();

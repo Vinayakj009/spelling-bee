@@ -29,7 +29,16 @@
     <div id="homeLevel" class="level-num">1</div>
     <div id="homeStars" class="stars"></div>
   </div>
-  <button id="startBtn" class="big-btn">Play ▶</button>
+  <div class="play-area">
+    <div class="session-pick">
+      <span>Practice</span>
+      <button id="minLess" class="step-btn" aria-label="Less time">−</button>
+      <b><span id="sessionMin">20</span> min</b>
+      <button id="minMore" class="step-btn" aria-label="More time">+</button>
+    </div>
+    <button id="startBtn" class="big-btn">Play ▶</button>
+    <div id="sessionLeft" class="session-left"></div>
+  </div>
   <div class="home-stats">
     <div><b id="statLearned">0</b> of <b id="statTotal">0</b> words learned</div>
     <div><b id="statToday">0</b> words today</div>
@@ -46,6 +55,10 @@
       <div id="timerText" class="timer-text">5:00</div>
     </div>
     <div id="levelBadge" class="level-badge">L1</div>
+  </div>
+  <div class="statusbar">
+    <div id="streak" class="streak">🔥 <span id="streakNum">0</span> in a row</div>
+    <div class="session-clock">⏱ <span id="sessionText">20:00</span></div>
   </div>
 
   <div class="picture-wrap">

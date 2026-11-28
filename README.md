@@ -21,7 +21,9 @@ A phone app for practising spelling bee words. A picture appears, and the child 
   From Level 4, some words don't show how many letters they have (half the words at Level 4, all at Level 5). He adds letters one by one and taps **✓ Done** to check.
 
 - **Missed words come back more often.** Each word sits in one of 5 boxes. A right first try moves it up a box, a miss sends it back to box 1, and low boxes are picked more often. A word missed today comes back again after 2 to 4 other words. New words come in about 5 at a time.
-- The timer pauses when the app is in the background. Progress is saved on the phone.
+- **Streak:** 🔥 shows how many words in a row were right first time. Horns play at 2, 4, 8, 16 and 32 in a row.
+- **Practice time:** set it on the home screen (5 to 60 minutes, 20 by default). The clock runs while he plays, pauses on the home screen or when the phone is locked, and ends the practice after the current word with a summary.
+- The word timer pauses when the app is in the background. Progress is saved on the phone.
 - 🔊 says the word using the phone's own voice.
 
 **Grown-up settings:** on the home screen, press and hold the bee for 1.5 seconds. You can set the level, turn on "say each new word", see the most-missed words, and reset progress.
