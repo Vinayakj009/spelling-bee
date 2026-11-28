@@ -28,6 +28,13 @@ A phone app for practising spelling bee words. A picture appears, and the child 
 
 **Grown-up settings:** on the home screen, press and hold the bee for 1.5 seconds. You can set the level, turn on "say each new word", see the most-missed words, and reset progress.
 
+**Words & stats:** in grown-up settings, tap **📊 Words, stats & practice time**. This screen shows:
+- every word in the game, with how many times it was asked, how many times it was right first time, and the accuracy % (sort A–Z, by "needs practice", or by most asked);
+- the practice time control;
+- an **Install app** button (Chrome on Android or a computer; on iPhone it explains Share → Add to Home Screen);
+- a **Reset stats** button (clears the word counts and streak, keeps the level and practice schedule);
+- what each level changes.
+
 ## Install on a phone
 
 1. Open the live app link in Chrome (Android) or Safari (iPhone) while online.

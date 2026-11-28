@@ -558,6 +558,78 @@
     offlineStatus();
   }
 
+  // ---------- Words & stats screen ----------
+  let statsSort = 'az';
+  const pct = (st) => (st && st.right + st.miss ? Math.round((100 * st.right) / (st.right + st.miss)) : null);
+
+  function levelText(l) {
+    const L = LEVELS[l];
+    const words = L.maxLen >= 99 ? 'All the words' : `Words with up to ${L.maxLen} letters`;
+    const tiles = L.traps === 'az' ? 'all 26 letters A to Z' : L.traps ? `the word's letters plus ${L.traps} trick letters` : "only the word's letters";
+    const len = L.hideLen >= 1 ? 'No word shows how many letters it has; tap ✓ Done when finished.'
+      : L.hideLen > 0 ? `About ${Math.round(L.hideLen * 100)}% of words don't show how many letters they have.`
+      : 'Empty boxes show how many letters the word has.';
+    return `<b>Level ${l}</b>: ${words}. Tiles: ${tiles}. ${len} ${L.minutes} min per word.`;
+  }
+
+  function renderStats() {
+    $('statsMin').textContent = S.settings.sessionMin;
+    // Word table
+    const rows = WORDS.map((o) => {
+      const st = S.stats[o.w];
+      return { w: o.w, asked: st ? st.right + st.miss : 0, right: st ? st.right : 0, acc: pct(st) };
+    });
+    const by = {
+      az: (a, b) => a.w.localeCompare(b.w),
+      weak: (a, b) => (a.acc === null) - (b.acc === null) || (a.acc ?? 0) - (b.acc ?? 0) || b.asked - a.asked || a.w.localeCompare(b.w),
+      asked: (a, b) => b.asked - a.asked || a.w.localeCompare(b.w),
+    };
+    rows.sort(by[statsSort]);
+    $('wordRows').innerHTML = rows.map((r) => {
+      const cls = r.acc === null ? 'none' : r.acc >= 80 ? 'good' : r.acc >= 50 ? 'ok' : 'bad';
+      return `<tr><td>${r.w}</td><td>${r.asked}</td><td>${r.right}</td><td class="${cls}">${r.acc === null ? '—' : r.acc + '%'}</td></tr>`;
+    }).join('');
+    document.querySelectorAll('#statsSort button').forEach((b) => b.classList.toggle('on', b.dataset.sort === statsSort));
+    const tried = rows.filter((r) => r.asked);
+    const asked = tried.reduce((n, r) => n + r.asked, 0);
+    const right = tried.reduce((n, r) => n + r.right, 0);
+    $('statsSummary').textContent = `${WORDS.length} words in the game. ${tried.length} tried so far` +
+      (asked ? `, ${right} of ${asked} right first time (${Math.round((100 * right) / asked)}%).` : '.') +
+      ` Best streak: ${S.bestStreak || 0} in a row.`;
+    // Levels
+    $('levelInfo').innerHTML = Object.keys(LEVELS).map((l) => `<div class="${+l === S.level ? 'on' : ''}">${levelText(+l)}${+l === S.level ? ' <i>(current level)</i>' : ''}</div>`).join('') +
+      `<p class="hint">The level changes by itself: up after ${UP_AT} of the last ${WINDOW} words are right first time, down after ${DOWN_AT} misses in ${WINDOW}. You can also pick a level in grown-up settings.</p>`;
+    renderInstall();
+  }
+
+  // Install as an app (PWA)
+  let installPrompt = null;
+  let justInstalled = false;
+  window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installPrompt = e; if ($('stats').classList.contains('active')) renderInstall(); });
+  window.addEventListener('appinstalled', () => { installPrompt = null; justInstalled = true; renderInstall(); });
+  const isInstalled = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+  function renderInstall() {
+    const b = $('installBtn'), h = $('installHint');
+    if (isInstalled()) { b.disabled = true; b.textContent = '✓ Installed'; h.textContent = 'You are using the installed app.'; return; }
+    if (justInstalled) { b.disabled = true; b.textContent = '✓ Installed'; h.textContent = 'Open Spelling Bee from the home screen.'; return; }
+    b.textContent = '📲 Install app';
+    if (installPrompt) { b.disabled = false; h.textContent = 'Adds Spelling Bee to the home screen, and it works without internet.'; return; }
+    b.disabled = true;
+    h.textContent = isIOS()
+      ? 'On iPhone or iPad: tap the Share button in Safari, then "Add to Home Screen".'
+      : 'Install is not offered here. Open the app in Chrome on Android (or Chrome/Edge on a computer), then try again, or use the browser menu: "Add to Home screen" / "Install app".';
+  }
+
+  async function installApp() {
+    if (!installPrompt) return;
+    installPrompt.prompt();
+    try { await installPrompt.userChoice; } catch (e) { /* ignore */ }
+    installPrompt = null;
+    renderInstall();
+  }
+
   async function offlineStatus() {
     const el = $('offlineState');
     if (!('serviceWorker' in navigator)) { el.textContent = 'This browser cannot save the app for offline use.'; return; }
@@ -579,7 +651,7 @@
 
   // ---------- Wire up ----------
   $('startBtn').onclick = startPlay;
-  const stepMin = (d) => { S.settings.sessionMin = Math.min(60, Math.max(5, S.settings.sessionMin + d)); save(); if (P) P = null; renderSessionPick(); };
+  const stepMin = (d) => { S.settings.sessionMin = Math.min(60, Math.max(5, S.settings.sessionMin + d)); save(); if (P) P = null; renderSessionPick(); $('statsMin').textContent = S.settings.sessionMin; };
   $('minLess').onclick = () => stepMin(-5);
   $('minMore').onclick = () => stepMin(5);
   $('homeBtn').onclick = goHome;
@@ -593,6 +665,17 @@
   };
   holdToOpen($('logo'), 1500, () => { renderSettings(); show('settings'); });
   $('settingsBack').onclick = goHome;
+  $('openStats').onclick = () => { renderStats(); show('stats'); $('stats').querySelector('.settings-body').scrollTop = 0; };
+  $('statsBack').onclick = () => { renderSettings(); show('settings'); };
+  $('statsMinLess').onclick = () => stepMin(-5);
+  $('statsMinMore').onclick = () => stepMin(5);
+  $('statsSort').onclick = (e) => { const s = e.target.dataset && e.target.dataset.sort; if (s) { statsSort = s; renderStats(); } };
+  $('installBtn').onclick = installApp;
+  $('resetStatsBtn').onclick = () => {
+    if (!confirm('Reset the word stats and streak? The level and practice schedule are kept.')) return;
+    S.stats = {}; S.streak = 0; S.bestStreak = 0; S.today = { date: '', words: 0 };
+    save(); renderStats();
+  };
   $('optSpeak').onchange = (e) => { S.settings.autoSpeak = e.target.checked; save(); };
   $('optSound').onchange = (e) => { S.settings.sound = e.target.checked; save(); };
   $('resetBtn').onclick = () => {

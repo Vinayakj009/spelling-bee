@@ -80,6 +80,45 @@
   </div>
 </section>
 
+<!-- Words & stats (opened from grown-up settings) -->
+<section id="stats" class="screen">
+  <div class="settings-head">
+    <button id="statsBack" class="icon-btn" aria-label="Back">←</button>
+    <h2>Words &amp; stats</h2>
+  </div>
+  <div class="settings-body">
+    <h3>Practice time</h3>
+    <div class="session-pick">
+      <button id="statsMinLess" class="step-btn" aria-label="Less time">−</button>
+      <b><span id="statsMin">20</span> min</b>
+      <button id="statsMinMore" class="step-btn" aria-label="More time">+</button>
+    </div>
+    <p class="hint">How long one practice lasts. The clock pauses on the home screen and when the phone is locked.</p>
+
+    <h3>Install the app</h3>
+    <button id="installBtn" class="wide-btn">📲 Install app</button>
+    <p id="installHint" class="hint"></p>
+
+    <h3>Words in the game</h3>
+    <p id="statsSummary" class="hint"></p>
+    <div id="statsSort" class="sort-pick">
+      <button data-sort="az" class="on">A–Z</button>
+      <button data-sort="weak">Needs practice</button>
+      <button data-sort="asked">Most asked</button>
+    </div>
+    <table class="word-table">
+      <thead><tr><th>Word</th><th>Asked</th><th>Right</th><th>Accuracy</th></tr></thead>
+      <tbody id="wordRows"></tbody>
+    </table>
+    <p class="hint">Asked: how many times the word came up. Right: how many of those were spelled right on the first try.</p>
+    <button id="resetStatsBtn" class="danger-btn">Reset stats</button>
+    <p class="hint">Clears the counts above and the streak. The level and the word practice schedule are kept.</p>
+
+    <h3>How the levels work</h3>
+    <div id="levelInfo" class="level-info"></div>
+  </div>
+</section>
+
 <!-- Level change overlay -->
 <div id="levelOverlay" class="overlay">
   <div class="overlay-card">
@@ -97,6 +136,7 @@
     <h2>Grown-up settings</h2>
   </div>
   <div class="settings-body">
+    <button id="openStats" class="wide-btn">📊 Words, stats &amp; practice time</button>
     <h3>Level</h3>
     <div id="levelPick" class="level-pick"></div>
     <p class="hint">Levels change by themselves: up after 8 of the last 10 words are right first time, down after 5 misses in 10. From Level 4, some words don't show how many letters they have (half the words at Level 4, all of them at Level 5).</p>
