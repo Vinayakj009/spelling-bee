@@ -599,7 +599,7 @@
   }
 
   // ---------- Practice session (e.g. 20 minutes) ----------
-  let P = null; // { left, words, best, startedAt }
+  let P = null; // { left, total, words, best, startedAt }
   let overlayMode = 'level';
 
   // The practice is saved every second (and when the app is hidden or closed), so closing the app,
@@ -607,18 +607,28 @@
   // phone clears sessionStorage when the app is swiped away, which is exactly when it is needed.
   const PRACTICE_KEY = 'spellingbee.practice';
   const PRACTICE_MAX_AGE = 12 * 3600 * 1000; // older saved practices are dropped quietly
+  const PRACTICE_MIN_PLAY = 15000;           // a practice counts as started after 1 word or 15 s of play
+  // Real progress: at least one word answered, or at least 15 seconds of the clock used.
+  function hasProgress(p) {
+    if (!p || !(p.left > 0)) return false;
+    const total = p.total || S.settings.sessionMin * 60000; // older saves have no total
+    return p.words >= 1 || total - p.left >= PRACTICE_MIN_PLAY;
+  }
+  // The only place the saved copy is written. A practice without real progress is never stored
+  // (and any older copy is deleted), so the 1-second ticker and the hide/close handlers can never
+  // bring back a practice that was ended or replaced.
   function savePractice() {
     try {
-      if (P && P.left > 0) {
-        localStorage.setItem(PRACTICE_KEY, JSON.stringify({ left: Math.round(P.left), words: P.words, best: P.best, startedAt: P.startedAt, savedAt: Date.now() }));
+      if (hasProgress(P)) {
+        localStorage.setItem(PRACTICE_KEY, JSON.stringify({ left: Math.round(P.left), total: P.total, words: P.words, best: P.best, startedAt: P.startedAt, savedAt: Date.now() }));
       } else localStorage.removeItem(PRACTICE_KEY);
     } catch (e) { /* ignore */ }
   }
+  function clearPractice() { P = null; savePractice(); }
   function loadPractice() {
     try {
       const p = JSON.parse(localStorage.getItem(PRACTICE_KEY) || 'null');
-      if (!p || !(p.left > 0)) return null;
-      if (!(Date.now() - p.savedAt < PRACTICE_MAX_AGE)) { localStorage.removeItem(PRACTICE_KEY); return null; }
+      if (!hasProgress(p) || !(Date.now() - p.savedAt < PRACTICE_MAX_AGE)) { localStorage.removeItem(PRACTICE_KEY); return null; }
       return p;
     } catch (e) { return null; }
   }
@@ -635,8 +645,11 @@
   }
 
   function startPlay() {
-    if (!P || P.left <= 0) P = { left: S.settings.sessionMin * 60000, words: 0, best: S.streak, startedAt: Date.now(), shown: '' };
-    savePractice();
+    if (!P || P.left <= 0) {
+      const total = S.settings.sessionMin * 60000;
+      P = { left: total, total, words: 0, best: S.streak, startedAt: Date.now(), shown: '' };
+    }
+    savePractice(); // a brand-new practice is not stored yet (no progress); this also deletes any old copy
     $('sessionText').textContent = fmt(P.left);
     renderStreak();
     show('play');
@@ -653,8 +666,7 @@
     $('levelOverlay').classList.add('active');
     sfx.level();
     say('Practice done! Well done!');
-    P = null;
-    savePractice();
+    clearPractice();
   }
 
   function goHome() {
@@ -850,7 +862,7 @@
     if (!(P && P.left > 0)) { setMin(d); return; }
     // Changing the time ends the practice that is under way, so ask first.
     ask({ emoji: '⏱', title: 'Change the practice time?', text: `This ends the practice that is under way (${fmt(P.left)} left).`, yes: 'Keep the practice', no: 'Change it' },
-      (keep) => { if (!keep) { P = null; savePractice(); setMin(d); } });
+      (keep) => { if (!keep) { clearPractice(); setMin(d); } });
   };
   $('minLess').onclick = () => stepMin(-5);
   $('minMore').onclick = () => stepMin(5);
@@ -921,11 +933,11 @@
     const afterUpdate = sessionStorage.getItem('sb-update-reload');
     sessionStorage.removeItem('sb-update-reload');
     if (saved) {
-      P = { left: saved.left, words: saved.words, best: saved.best, startedAt: saved.startedAt, shown: '' };
+      P = { left: saved.left, total: saved.total || S.settings.sessionMin * 60000, words: saved.words, best: saved.best, startedAt: saved.startedAt, shown: '' };
       renderSessionPick();
       if (!afterUpdate) {
         ask({ emoji: '⏱', title: 'Continue your practice?', text: `${fmt(P.left)} left`, yes: 'Continue ▶', no: 'Start a new practice' },
-          (yes) => { if (yes) startPlay(); else { P = null; savePractice(); renderSessionPick(); } });
+          (yes) => { if (yes) startPlay(); else { clearPractice(); renderSessionPick(); } });
       }
     }
   }
