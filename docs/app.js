@@ -532,6 +532,7 @@
     renderHome();
     renderSessionPick();
     show('home');
+    if (updateReady) applyUpdate();
   }
 
   // ---------- Settings (hold the bee for 1.5 s) ----------
@@ -630,14 +631,30 @@
     renderInstall();
   }
 
+  // Ask the service worker that is running this page which version it is.
+  function runningVersion() {
+    const sw = navigator.serviceWorker && navigator.serviceWorker.controller;
+    if (!sw) return Promise.resolve(null);
+    return new Promise((res) => {
+      const ch = new MessageChannel();
+      const done = (v) => { clearTimeout(t); res(v); };
+      const t = setTimeout(() => done(null), 1500);
+      ch.port1.onmessage = (e) => done(e.data && e.data.version);
+      sw.postMessage('version', [ch.port2]);
+    });
+  }
+
   async function offlineStatus() {
     const el = $('offlineState');
     if (!('serviceWorker' in navigator)) { el.textContent = 'This browser cannot save the app for offline use.'; return; }
     const reg = await navigator.serviceWorker.getRegistration();
     if (!reg || !reg.active) { el.textContent = 'Not saved for offline use yet. Open the app once with internet (over https).'; return; }
+    const v = await runningVersion();
     const keys = await caches.keys();
     const key = keys.find((k) => k.startsWith('spelling-bee-'));
-    el.textContent = key ? `Ready to use offline (version ${key.replace('spelling-bee-', '')}).` : 'Saving for offline use…';
+    const ver = v || (key && key.replace('spelling-bee-', ''));
+    el.textContent = ver ? `Ready to use offline. Version ${ver}.` : 'Saving for offline use…';
+    if (updateReady || (reg.waiting || reg.installing)) el.textContent += ' A new version is downloading and will open on the home screen.';
   }
 
   function holdToOpen(el, ms, fn) {
@@ -690,10 +707,45 @@
   renderSessionPick();
   requestAnimationFrame(tick);
 
+  // ---------- Updates ----------
+  // A new version takes over in the background (sw.js: skipWaiting + clients.claim). When it does,
+  // reload straight away if the child is on the home screen, otherwise on the next visit to home.
+  // A practice that is under way is kept across the reload.
+  var updateReady = false;
+  function canReloadNow() {
+    return $('home').classList.contains('active') && !R && !$('levelOverlay').classList.contains('active');
+  }
+  function applyUpdate() {
+    if (!canReloadNow()) { updateReady = true; return; }
+    // Loop guard: at most 3 update reloads in any minute.
+    let recent = [];
+    try { recent = JSON.parse(sessionStorage.getItem('sb-update-reloads') || '[]').filter((t) => Date.now() - t < 60000); } catch (e) { /* ignore */ }
+    if (recent.length >= 3) { updateReady = false; return; }
+    sessionStorage.setItem('sb-update-reloads', JSON.stringify([...recent, Date.now()]));
+    if (P && P.left > 0) sessionStorage.setItem('sb-practice', JSON.stringify({ left: P.left, words: P.words, best: P.best }));
+    location.reload();
+  }
+  try {
+    const kept = JSON.parse(sessionStorage.getItem('sb-practice') || 'null');
+    sessionStorage.removeItem('sb-practice');
+    if (kept && kept.left > 0) { P = { ...kept, shown: '' }; renderSessionPick(); }
+  } catch (e) { /* ignore */ }
+
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
-    navigator.serviceWorker.register('sw.js').catch(() => {});
+    const hadController = !!navigator.serviceWorker.controller; // false on the very first install
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController) applyUpdate(); });
+    let lastCheck = Date.now();
+    navigator.serviceWorker.register('sw.js').then((reg) => {
+      // An app left open in the background still looks for new versions (at most every 10 minutes).
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible' && Date.now() - lastCheck > 10 * 60000) {
+          lastCheck = Date.now();
+          reg.update().catch(() => {});
+        }
+      });
+    }).catch(() => {});
   }
 
   // For automated tests only.
-  window.__sb = { get state() { return S; }, get round() { return R; }, get practice() { return P; }, session, LEVELS };
+  window.__sb = { get state() { return S; }, get round() { return R; }, get practice() { return P; }, get updateReady() { return updateReady; }, session, LEVELS };
 })();

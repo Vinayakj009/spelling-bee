@@ -1,6 +1,6 @@
 // Service worker: caches every file of the app on first visit so it works with no internet.
 // BUILD-START (written by scripts/build.mjs)
-const VERSION = '8eed3fa6b2';
+const VERSION = '38713fee51';
 const ASSETS = [
  "./",
  "app.js",
@@ -176,5 +176,8 @@ self.addEventListener('fetch', (event) => {
 });
 
 self.addEventListener('message', (event) => {
-  if (event.data === 'version') event.source.postMessage({ version: VERSION });
+  if (event.data !== 'version') return;
+  // Reply on the channel port when one is given, otherwise to the page that asked.
+  const to = (event.ports && event.ports[0]) || event.source;
+  if (to) to.postMessage({ version: VERSION });
 });
