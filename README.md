@@ -30,6 +30,8 @@ A phone app for practising spelling bee words. A picture appears, and the child 
   | 40 | all words | 17 | 80% | 1:45 |
   | 50 | all words | A to Z | 100% | 1:00 |
 
+  **A to Z levels unlock at 70%:** the automatic step from level 45 to 46 only happens when every word in the list has been tried and each one is right first time at least 70% of the time (per word, the same numbers as the stats table). Until then the child stays at 45, sees an "Almost there!" message (at most once per 10 words) with how many words are left, and about 3 in 4 words at level 45 come from the words still below 70%. Once at 46 or above there is no further check; dropping below 46 brings the check back. A grown-up can still set any level in settings, and the stats screen shows "A to Z levels: N of 129 words at 70% or higher".
+
   **Easier words mixed in:** from level 10, about 1 word in 5 is a short word (up to 5 letters) shown with the tiles of a level 15 lower and its letter boxes, for a quick win. It keeps the current level's timer and counts like any other word.
 
   When the word length is hidden, the child adds letters one by one and taps **✓ Done** to check.

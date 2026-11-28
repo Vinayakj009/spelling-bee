@@ -10,6 +10,18 @@
   const EASY_SHARE = 0.2;
   const EASY_MAX_LEN = 5;   // easier words have up to 5 letters...
   const EASY_DROP = 15;     // ...and use the tiles and boxes of a level this much lower
+  // The A-to-Z levels (46+) unlock by themselves only when every word is at 70% or higher.
+  const GATE_LEVEL = 46;
+  const GATE_ACC = 0.7;
+  const GATE_BIAS = 0.75; // at level 45, about 3 in 4 words come from the words still below 70%
+  const GATE_POPUP_GAP = 10; // the "Almost there" popup shows at most once per 10 words
+  function gateBlockers() {
+    return WORDS.filter((o) => {
+      const st = S.stats[o.w];
+      const tries = st ? st.right + st.miss : 0;
+      return !tries || st.right / tries < GATE_ACC;
+    });
+  }
   function levelSpec(n) {
     n = Math.min(MAX_LEVEL, Math.max(1, Math.round(n) || 1));
     // Longest word: 4 letters for levels 1-4, then one more letter every 4 levels; all words from level 29.
@@ -67,9 +79,10 @@
   const fmt = (ms) => { const s = Math.max(0, Math.ceil(ms / 1000)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-  // The phone's back button: while away from the home screen there is one extra history entry,
-  // so "back" lands on our popstate handler instead of closing the app.
-  var navPushed = false, ignorePop = false;
+  // The phone's back button: the app keeps one extra "guard" history entry, so "back" lands on our
+  // popstate handler instead of closing the app. We never call history.back() ourselves (it is
+  // asynchronous and could race with taps); the guard is only removed by the back button itself.
+  var navPushed = false;
   function pushNav() { if (!navPushed) { history.pushState({ sb: 1 }, ''); navPushed = true; } }
   function show(id) {
     document.querySelectorAll('.screen').forEach((s) => s.classList.toggle('active', s.id === id));
@@ -156,6 +169,11 @@
     if (due >= 0) return { o: byWord[session.again.splice(due, 1)[0].w], easy: false };
 
     const spec = levelSpec(S.level);
+    // Just below the A-to-Z levels, mostly practise the words that are holding the gate.
+    if (S.level === GATE_LEVEL - 1 && Math.random() < GATE_BIAS) {
+      const blockers = gateBlockers().filter((o) => o.up.length <= spec.maxLen);
+      if (blockers.length && blockers.some((o) => o.w !== session.last)) return { o: pickFrom(blockers), easy: false, gate: true };
+    }
     const easy = Math.random() < spec.easyMix;
     return { o: pickFrom(poolFor(easy ? Math.min(EASY_MAX_LEN, spec.maxLen) : spec.maxLen)), easy };
   }
@@ -201,7 +219,7 @@
   function levelChange() {
     const rights = S.recent.filter(Boolean).length;
     const misses = S.recent.length - rights;
-    if (rights >= UP_AT && S.level < MAX_LEVEL) return +1;
+    if (rights >= UP_AT && S.level < MAX_LEVEL) return S.level === GATE_LEVEL - 1 && gateBlockers().length ? 'gate' : +1;
     if (misses >= DOWN_AT && S.level > 1) return -1;
     return 0;
   }
@@ -437,6 +455,14 @@
   function finishWord() {
     if (P && P.left <= 0) { sessionDone(); return; }
     const change = levelChange();
+    if (change === 'gate') {
+      // Ready for level 46 but not every word is at 70% yet: stay, start a fresh 10-word window.
+      S.recent = [];
+      save();
+      if (session.count - (session.gateShownAt ?? -Infinity) >= GATE_POPUP_GAP) { session.gateShownAt = session.count; showGate(); }
+      else startRound();
+      return;
+    }
     if (change) {
       S.level += change;
       S.recent = [];
@@ -467,6 +493,18 @@
     if (B.easyMix && !A.easyMix) news.push('Some easier words mixed in');
     if (B.secs !== A.secs) news.push(`${mmss(B.secs)} per word`);
     return news.length ? news.join('. ') + '.' : 'Keep going!';
+  }
+
+  function showGate() {
+    R = null;
+    overlayMode = 'level';
+    const n = gateBlockers().length;
+    $('levelOverlay').classList.remove('big');
+    $('lvlEmoji').textContent = '🔒';
+    $('lvlTitle').textContent = 'Almost there!';
+    $('lvlText').textContent = `To unlock the A to Z levels, get every word to 70%. ${n} word${n === 1 ? '' : 's'} to go.`;
+    $('levelOverlay').classList.add('active');
+    sfx.level();
   }
 
   function showLevelChange(change) {
@@ -620,7 +658,6 @@
   }
 
   function goHome() {
-    if (navPushed) { navPushed = false; ignorePop = true; history.back(); }
     R = null;
     if ('speechSynthesis' in window) speechSynthesis.cancel();
     renderHome();
@@ -633,6 +670,7 @@
   function renderSettings() {
     $('pickLevel').textContent = S.level;
     $('pickLevelInfo').textContent = levelSummary(S.level);
+    $('gateNote').textContent = `Levels ${GATE_LEVEL} to ${MAX_LEVEL} unlock by themselves when every word is at 70% or higher (${WORDS.length - gateBlockers().length} of ${WORDS.length} now). You can still set any level here.`;
     $('optSpeak').checked = S.settings.autoSpeak;
     $('optSound').checked = S.settings.sound;
     const hard = Object.entries(S.stats).filter(([, s]) => s.miss > 0)
@@ -664,7 +702,7 @@
     ['5 to 12', 'Words get one letter longer every 4 levels (5, then 6 letters). Trick letters start at level 7 (1 at level 7, 2 at level 9, and so on).'],
     ['13 to 28', 'Words grow to 7, 8, 9 and 10 letters. More trick letters every 2 levels. From level 21, some words hide how long they are.'],
     ['29 to 45', 'All the words. Up to 20 trick letters. More and more words hide how long they are, until every word does at level 45.'],
-    ['46 to 50', 'Every letter A to Z as tiles, no word shows how long it is, and the time per word comes down to 1 minute at level 50.'],
+    ['46 to 50', 'Every letter A to Z as tiles, no word shows how long it is, and the time per word comes down to 1 minute at level 50. These levels unlock only when every word is at 70% or higher; until then, level 45 mostly practises the words still below 70%.'],
   ];
 
   function renderStats() {
@@ -691,6 +729,7 @@
     $('statsSummary').textContent = `${WORDS.length} words in the game. ${tried.length} tried so far` +
       (asked ? `, ${right} of ${asked} right first time (${Math.round((100 * right) / asked)}%).` : '.') +
       ` Best streak: ${S.bestStreak || 0} in a row.`;
+    $('gateLine').textContent = `A to Z levels: ${WORDS.length - gateBlockers().length} of ${WORDS.length} words at 70% or higher.`;
     // Levels
     $('levelInfo').innerHTML =
       `<div class="on"><b>Now:</b> ${levelSummary(S.level)}</div>` +
@@ -797,8 +836,7 @@
   }
 
   window.addEventListener('popstate', () => {
-    if (ignorePop) { ignorePop = false; return; }
-    navPushed = false;
+    navPushed = false; // the back button just removed our guard entry
     const screen = document.querySelector('.screen.active').id;
     if (screen === 'play') { pushNav(); confirmLeave(); } // one back press never leaves the game
     else if (screen === 'stats') { renderSettings(); show('settings'); }
@@ -908,5 +946,5 @@
   }
 
   // For automated tests only.
-  window.__sb = { get state() { return S; }, get round() { return R; }, get practice() { return P; }, get updateReady() { return updateReady; }, get asking() { return askOpen(); }, session, levelSpec, levelNews, MAX_LEVEL };
+  window.__sb = { get state() { return S; }, get round() { return R; }, get practice() { return P; }, get updateReady() { return updateReady; }, get asking() { return askOpen(); }, gateBlockers, session, levelSpec, levelNews, MAX_LEVEL };
 })();

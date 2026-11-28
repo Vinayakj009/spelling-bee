@@ -206,3 +206,4 @@ img { -webkit-user-drag: none; pointer-events: none; }
 .level-info div { background: var(--card); border-radius: 12px; padding: 10px 12px; box-shadow: var(--shadow); font-size: 15px; line-height: 1.5; }
 .level-info div.on { outline: 3px solid var(--honey); }
 .level-info b { font-size: 16px; }
+.gate-line { font-weight: 800; color: var(--ink); }
