@@ -4,13 +4,15 @@
 
   // ---------- Config ----------
   const LEVELS = {
-    1: { maxLen: 4, traps: 0, minutes: 5, label: 'Short words' },
-    2: { maxLen: 5, traps: 0, minutes: 4, label: 'Words up to 5 letters' },
-    3: { maxLen: 6, traps: 2, minutes: 3, label: 'Longer words, and 2 trick letters' },
-    4: { maxLen: 99, traps: 4, minutes: 2, label: 'All the words, and 4 trick letters' },
-    5: { maxLen: 99, traps: 'az', minutes: 1, label: 'All the words, with every letter A to Z' },
+    // hideLen: share of words where the number of letters is not shown.
+    1: { maxLen: 4, traps: 0, minutes: 5, hideLen: 0, label: 'Short words' },
+    2: { maxLen: 5, traps: 0, minutes: 4, hideLen: 0, label: 'Words up to 5 letters' },
+    3: { maxLen: 6, traps: 2, minutes: 3, hideLen: 0, label: 'Longer words, and 2 trick letters' },
+    4: { maxLen: 99, traps: 4, minutes: 2, hideLen: 0.5, label: 'All the words and 4 trick letters. Some words hide how long they are' },
+    5: { maxLen: 99, traps: 'az', minutes: 1, hideLen: 1, label: 'Every letter A to Z, and you decide how long each word is' },
   };
   const MAX_LEVEL = 5;
+  const MAX_FREE = 14; // most letters allowed when the length is hidden
   const WINDOW = 10, UP_AT = 8, DOWN_AT = 5;
   const BOX_WEIGHT = [0, 5, 4, 3, 2, 1];
   const NEW_BATCH = 5;
@@ -173,12 +175,14 @@
     session.last = o.w;
     R = {
       o, up: o.up, lvl: S.level, attempt: 1, locked: false, recorded: false,
-      tiles: buildTiles(o.up, S.level), slots: Array(o.up.length).fill(null), history: [],
+      hidden: Math.random() < LEVELS[S.level].hideLen,
+      tiles: buildTiles(o.up, S.level), slots: [], history: [],
       limit: LEVELS[S.level].minutes * 60000, elapsed: 0, lastTick: performance.now(), lastSec: null,
     };
+    R.slots = emptySlots();
     renderPicture();
     renderAll();
-    setMessage('');
+    setMessage(R.hidden ? 'Tap ✓ Done when ready' : '');
     $('levelBadge').textContent = 'L' + S.level;
     if (S.settings.autoSpeak || !o.pic) setTimeout(() => say(o.w), 300);
   }
@@ -195,11 +199,18 @@
     }
   }
 
-  function renderAll() { renderSlots(); renderTiles(); }
+  const emptySlots = () => (R.hidden ? [] : Array(R.up.length).fill(null));
+  function renderAll() {
+    renderSlots(); renderTiles();
+    const done = $('doneBtn');
+    done.hidden = !R.hidden;
+    done.disabled = !R.slots.length || R.locked;
+  }
 
   function renderSlots(marks) {
     const el = $('slots');
     el.innerHTML = '';
+    el.classList.toggle('free', R.hidden);
     R.slots.forEach((s, i) => {
       const d = document.createElement('button');
       d.className = 'slot' + (s ? ' filled' : '') + (marks ? ' ' + marks[i] : '');
@@ -208,6 +219,12 @@
       d.onclick = () => tapSlot(i);
       el.appendChild(d);
     });
+    // Length hidden: show one open box for the next letter.
+    if (R.hidden && !marks && R.slots.length < MAX_FREE) {
+      const d = document.createElement('div');
+      d.className = 'slot next';
+      el.appendChild(d);
+    }
   }
 
   function renderTiles() {
@@ -239,6 +256,13 @@
   function tapTile(i) {
     if (!R || R.locked) return;
     const t = R.tiles[i];
+    if (R.hidden) {
+      if (R.slots.length >= MAX_FREE) return;
+      R.slots.push({ l: t.l, tile: i });
+      sfx.tap();
+      renderAll();
+      return;
+    }
     const slot = R.slots.findIndex((s) => !s);
     if (slot < 0) return;
     R.slots[slot] = { l: t.l, tile: i };
@@ -251,6 +275,7 @@
   function freeSlot(i) {
     const s = R.slots[i];
     if (!s) return;
+    if (R.hidden) { R.slots.splice(i, 1); return; }
     R.slots[i] = null;
     R.history = R.history.filter((h) => h !== i);
   }
@@ -260,16 +285,24 @@
     freeSlot(i); sfx.back(); renderAll();
   }
   function undo() {
-    if (!R || R.locked || !R.history.length) return;
-    freeSlot(R.history[R.history.length - 1]); sfx.back(); renderAll();
+    if (!R || R.locked) return;
+    if (R.hidden) { if (!R.slots.length) return; R.slots.pop(); }
+    else { if (!R.history.length) return; freeSlot(R.history[R.history.length - 1]); }
+    sfx.back(); renderAll();
   }
   function clearAll() {
     if (!R || R.locked) return;
-    R.slots.forEach((_, i) => freeSlot(i)); sfx.back(); renderAll();
+    R.slots = emptySlots(); R.history = []; sfx.back(); renderAll();
+  }
+
+  function done() {
+    if (!R || R.locked || !R.hidden || !R.slots.length) return;
+    check();
   }
 
   async function check() {
     R.locked = true;
+    $('doneBtn').disabled = true;
     const answer = R.slots.map((s) => s.l).join('');
     const round = R;
     if (answer === R.up) {
@@ -283,7 +316,11 @@
       return;
     }
     // Wrong
-    renderSlots(R.slots.map((s, i) => (s.l === R.up[i] ? 'right' : 'wrong')));
+    // Too few letters: show the missing boxes in red too.
+    const shown = R.slots;
+    if (R.hidden && R.slots.length < R.up.length) R.slots = R.slots.concat(Array(R.up.length - R.slots.length).fill({ l: '', tile: -1 }));
+    renderSlots(R.slots.map((s, i) => (s.l && s.l === R.up[i] ? 'right' : 'wrong')));
+    R.slots = shown;
     sfx.wrong();
     setMessage('Not quite…', 'oops');
     if (!R.recorded) { record(R.o.w, false); R.recorded = true; }
@@ -294,11 +331,11 @@
     if (R.attempt === 1) {
       R.attempt = 2;
       R.tiles = buildTiles(R.up, R.lvl);
-      R.slots = R.slots.map(() => null);
+      R.slots = emptySlots();
       R.history = [];
       R.locked = false;
       R.lastTick = performance.now();
-      setMessage('Try again!', '');
+      setMessage(R.hidden ? 'Try again! Then tap ✓ Done' : 'Try again!', '');
       renderAll();
     } else {
       finishWord();
@@ -467,6 +504,7 @@
   $('speakBtn').onclick = () => R && say(R.o.w);
   $('undoBtn').onclick = undo;
   $('clearBtn').onclick = clearAll;
+  $('doneBtn').onclick = done;
   $('lvlBtn').onclick = () => { $('levelOverlay').classList.remove('active'); startRound(); };
   holdToOpen($('logo'), 1500, () => { renderSettings(); show('settings'); });
   $('settingsBack').onclick = goHome;

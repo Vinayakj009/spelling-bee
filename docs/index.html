@@ -63,6 +63,7 @@
   <div class="actions">
     <button id="undoBtn" class="act-btn" aria-label="Undo">↩︎ Undo</button>
     <button id="clearBtn" class="act-btn" aria-label="Clear">✖ Clear</button>
+    <button id="doneBtn" class="act-btn done-btn" aria-label="Done" hidden>✓ Done</button>
   </div>
 </section>
 
@@ -85,7 +86,7 @@
   <div class="settings-body">
     <h3>Level</h3>
     <div id="levelPick" class="level-pick"></div>
-    <p class="hint">Levels change by themselves: up after 8 of the last 10 words are right first time, down after 5 misses in 10.</p>
+    <p class="hint">Levels change by themselves: up after 8 of the last 10 words are right first time, down after 5 misses in 10. From Level 4, some words don't show how many letters they have (half the words at Level 4, all of them at Level 5).</p>
 
     <h3>Options</h3>
     <label class="toggle"><input type="checkbox" id="optSpeak"> Say each new word out loud</label>

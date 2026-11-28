@@ -18,6 +18,8 @@ A phone app for practising spelling bee words. A picture appears, and the child 
   | 4 | all words | + 4 trick letters | 2 min |
   | 5 | all words | every letter A to Z | 1 min |
 
+  From Level 4, some words don't show how many letters they have (half the words at Level 4, all at Level 5). He adds letters one by one and taps **✓ Done** to check.
+
 - **Missed words come back more often.** Each word sits in one of 5 boxes. A right first try moves it up a box, a miss sends it back to box 1, and low boxes are picked more often. A word missed today comes back again after 2 to 4 other words. New words come in about 5 at a time.
 - The timer pauses when the app is in the background. Progress is saved on the phone.
 - 🔊 says the word using the phone's own voice.

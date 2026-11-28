@@ -100,6 +100,13 @@ img { -webkit-user-drag: none; pointer-events: none; }
 .slot.filled { border-style: solid; border-color: var(--ink); background: #fff; }
 .slot.right { background: var(--right); border-color: var(--right); color: #fff; animation: pop .35s ease; }
 .slot.wrong { background: var(--wrong); border-color: var(--wrong); color: #fff; animation: shake .4s ease; }
+.slots.free { flex-wrap: wrap; }
+.slots.free .slot { flex: 0 0 auto; width: min(44px, calc((100vw - 32px - 13 * 5px) / 14 * 2)); }
+.slot.next { border-color: var(--blue); animation: blink 1.2s ease-in-out infinite; }
+@keyframes blink { 50% { opacity: .35; } }
+.act-btn.done-btn { background: var(--right); color: #fff; box-shadow: 0 3px 0 #2A8F42; }
+.act-btn.done-btn:disabled { opacity: .4; }
+.done-btn[hidden] { display: none; }
 .slot.reveal { background: #E8F7EC; border: 3px solid var(--right); color: #1D7A36; }
 
 .tiles { display: grid; gap: 8px; justify-content: center; }
@@ -110,7 +117,6 @@ img { -webkit-user-drag: none; pointer-events: none; }
   font-size: clamp(24px, 7.5vw, 36px); font-weight: 800;
 }
 .tile:active:not(.used) { transform: translateY(3px); box-shadow: 0 1px 0 var(--tile-edge); background: #FFF4C2; }
-.tile.used { opacity: .25; box-shadow: none; transform: translateY(3px); }
 
 .actions { display: flex; gap: 12px; justify-content: center; }
 .act-btn { background: var(--card); box-shadow: var(--shadow); border-radius: 14px; padding: 10px 22px; font-size: 18px; font-weight: 700; min-height: 48px; }
