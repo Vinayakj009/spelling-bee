@@ -26,7 +26,7 @@ A phone app for practising spelling bee words. A picture appears, and the child 
 - The word timer pauses when the app is in the background. Progress is saved on the phone.
 - 🔊 says the word using the phone's own voice.
 
-**Grown-up settings:** on the home screen, press and hold the bee for 1.5 seconds. You can set the level, turn on "say each new word", see the most-missed words, and reset progress.
+**Grown-up settings:** on the home screen, tap the ⚙️ button in the top-right corner (or press and hold the bee for 1.5 seconds). You can set the level, turn on "say each new word", see the most-missed words, and reset progress.
 
 **Words & stats:** in grown-up settings, tap **📊 Words, stats & practice time**. This screen shows:
 - every word in the game, with how many times it was asked, how many times it was right first time, and the accuracy % (sort A–Z, by "needs practice", or by most asked);

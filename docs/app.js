@@ -663,7 +663,9 @@
     $('levelOverlay').classList.remove('active');
     if (overlayMode === 'done') goHome(); else startRound();
   };
-  holdToOpen($('logo'), 1500, () => { renderSettings(); show('settings'); });
+  const openSettings = () => { renderSettings(); show('settings'); };
+  holdToOpen($('logo'), 1500, openSettings);
+  $('gearBtn').onclick = openSettings;
   $('settingsBack').onclick = goHome;
   $('openStats').onclick = () => { renderStats(); show('stats'); $('stats').querySelector('.settings-body').scrollTop = 0; };
   $('statsBack').onclick = () => { renderSettings(); show('settings'); };
