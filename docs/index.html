@@ -120,6 +120,19 @@
   </div>
 </section>
 
+<!-- Yes / No popup (stop practising?, continue?, paused) -->
+<div id="askOverlay" class="overlay ask-overlay">
+  <div class="overlay-card">
+    <div id="askEmoji" class="overlay-emoji">⏸️</div>
+    <h2 id="askTitle">Paused</h2>
+    <p id="askText"></p>
+    <div class="ask-btns">
+      <button id="askYes" class="big-btn">Continue ▶</button>
+      <button id="askNo" class="ghost-btn" hidden>Stop</button>
+    </div>
+  </div>
+</div>
+
 <!-- Level change overlay -->
 <div id="levelOverlay" class="overlay">
   <div class="overlay-card">

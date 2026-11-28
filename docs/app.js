@@ -67,8 +67,13 @@
   const fmt = (ms) => { const s = Math.max(0, Math.ceil(ms / 1000)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+  // The phone's back button: while away from the home screen there is one extra history entry,
+  // so "back" lands on our popstate handler instead of closing the app.
+  var navPushed = false, ignorePop = false;
+  function pushNav() { if (!navPushed) { history.pushState({ sb: 1 }, ''); navPushed = true; } }
   function show(id) {
     document.querySelectorAll('.screen').forEach((s) => s.classList.toggle('active', s.id === id));
+    if (id !== 'home') pushNav();
   }
 
   // ---------- Sound (generated, no files) ----------
@@ -507,14 +512,14 @@
     const dt = now - lastFrame;
     lastFrame = now;
     // Practice session clock: runs while on the play screen and the app is visible.
-    if (P && P.left > 0 && $('play').classList.contains('active') && !document.hidden && !$('levelOverlay').classList.contains('active')) {
+    if (P && P.left > 0 && $('play').classList.contains('active') && !document.hidden && !$('levelOverlay').classList.contains('active') && !askOpen()) {
       P.left -= Math.min(dt, 1000);
       const t = fmt(P.left);
       if (t !== P.shown) { $('sessionText').textContent = t; P.shown = t; }
       if (P.left <= 0) { P.left = 0; $('sessionText').textContent = '0:00'; if (!R) sessionDone(); }
     }
     if (!R || !$('play').classList.contains('active')) return;
-    if (!R.locked && !R.paused && !document.hidden) R.elapsed += now - R.lastTick;
+    if (!R.locked && !R.paused && !askOpen() && !document.hidden) R.elapsed += now - R.lastTick;
     R.lastTick = now;
     const left = R.limit - R.elapsed;
     const frac = Math.max(0, left / R.limit);
@@ -532,8 +537,15 @@
   }
   document.addEventListener('visibilitychange', () => {
     if (R) R.lastTick = performance.now();
-    if (document.hidden && 'speechSynthesis' in window) speechSynthesis.cancel();
+    if (document.hidden) {
+      if ('speechSynthesis' in window) speechSynthesis.cancel();
+      savePractice();
+    } else if ($('play').classList.contains('active') && R && !askOpen() && !$('levelOverlay').classList.contains('active')) {
+      // Back from the background in the middle of a game: wait until the child is ready.
+      ask({ emoji: '⏸️', title: 'Paused', text: P && P.left > 0 ? `${fmt(P.left)} left in this practice.` : 'Ready when you are.', yes: 'Continue ▶' });
+    }
   });
+  window.addEventListener('pagehide', () => savePractice());
 
   // ---------- Home ----------
   function renderHome() {
@@ -549,8 +561,30 @@
   }
 
   // ---------- Practice session (e.g. 20 minutes) ----------
-  let P = null; // { left, words, best }
+  let P = null; // { left, words, best, startedAt }
   let overlayMode = 'level';
+
+  // The practice is saved every second (and when the app is hidden or closed), so closing the app,
+  // the phone's back button or a reload never loses it. localStorage, not sessionStorage: the
+  // phone clears sessionStorage when the app is swiped away, which is exactly when it is needed.
+  const PRACTICE_KEY = 'spellingbee.practice';
+  const PRACTICE_MAX_AGE = 12 * 3600 * 1000; // older saved practices are dropped quietly
+  function savePractice() {
+    try {
+      if (P && P.left > 0) {
+        localStorage.setItem(PRACTICE_KEY, JSON.stringify({ left: Math.round(P.left), words: P.words, best: P.best, startedAt: P.startedAt, savedAt: Date.now() }));
+      } else localStorage.removeItem(PRACTICE_KEY);
+    } catch (e) { /* ignore */ }
+  }
+  function loadPractice() {
+    try {
+      const p = JSON.parse(localStorage.getItem(PRACTICE_KEY) || 'null');
+      if (!p || !(p.left > 0)) return null;
+      if (!(Date.now() - p.savedAt < PRACTICE_MAX_AGE)) { localStorage.removeItem(PRACTICE_KEY); return null; }
+      return p;
+    } catch (e) { return null; }
+  }
+  setInterval(() => { if (P) savePractice(); }, 1000);
 
   function renderStreak() {
     $('streakNum').textContent = S.streak;
@@ -563,7 +597,8 @@
   }
 
   function startPlay() {
-    if (!P || P.left <= 0) P = { left: S.settings.sessionMin * 60000, words: 0, best: S.streak, shown: '' };
+    if (!P || P.left <= 0) P = { left: S.settings.sessionMin * 60000, words: 0, best: S.streak, startedAt: Date.now(), shown: '' };
+    savePractice();
     $('sessionText').textContent = fmt(P.left);
     renderStreak();
     show('play');
@@ -581,9 +616,11 @@
     sfx.level();
     say('Practice done! Well done!');
     P = null;
+    savePractice();
   }
 
   function goHome() {
+    if (navPushed) { navPushed = false; ignorePop = true; history.back(); }
     R = null;
     if ('speechSynthesis' in window) speechSynthesis.cancel();
     renderHome();
@@ -727,12 +764,61 @@
     ['touchend', 'touchcancel', 'mouseup', 'mouseleave'].forEach((ev) => el.addEventListener(ev, cancel));
   }
 
+  // ---------- Popup (Yes / No) ----------
+  let askCb = null;
+  function askOpen() { return $('askOverlay').classList.contains('active'); }
+  function ask({ emoji, title, text, yes, no }, cb) {
+    $('askEmoji').textContent = emoji || '';
+    $('askTitle').textContent = title;
+    $('askText').textContent = text || '';
+    $('askYes').textContent = yes;
+    $('askNo').textContent = no || '';
+    $('askNo').hidden = !no;
+    askCb = cb || null;
+    $('askOverlay').classList.add('active');
+  }
+  function answer(yes) {
+    $('askOverlay').classList.remove('active');
+    if (R) R.lastTick = performance.now();
+    const cb = askCb; askCb = null;
+    if (cb) cb(yes);
+    if (updateReady) applyUpdate();
+  }
+
+  // Leaving a game always asks first ("Keep playing" is the big green default).
+  function confirmLeave() {
+    if (askOpen()) return;
+    if (!$('play').classList.contains('active')) { goHome(); return; }
+    ask({
+      emoji: '🛑', title: 'Stop practising?',
+      text: P && P.left > 0 ? `The practice is paused. ${fmt(P.left)} left.` : 'The game is paused.',
+      yes: 'Keep playing', no: 'Stop',
+    }, (keep) => { if (!keep) goHome(); });
+  }
+
+  window.addEventListener('popstate', () => {
+    if (ignorePop) { ignorePop = false; return; }
+    navPushed = false;
+    const screen = document.querySelector('.screen.active').id;
+    if (screen === 'play') { pushNav(); confirmLeave(); } // one back press never leaves the game
+    else if (screen === 'stats') { renderSettings(); show('settings'); }
+    else if (screen === 'settings') goHome();
+  });
+
   // ---------- Wire up ----------
   $('startBtn').onclick = startPlay;
-  const stepMin = (d) => { S.settings.sessionMin = Math.min(60, Math.max(5, S.settings.sessionMin + d)); save(); if (P) P = null; renderSessionPick(); $('statsMin').textContent = S.settings.sessionMin; };
+  const setMin = (d) => { S.settings.sessionMin = Math.min(60, Math.max(5, S.settings.sessionMin + d)); save(); renderSessionPick(); $('statsMin').textContent = S.settings.sessionMin; };
+  const stepMin = (d) => {
+    if (!(P && P.left > 0)) { setMin(d); return; }
+    // Changing the time ends the practice that is under way, so ask first.
+    ask({ emoji: '⏱', title: 'Change the practice time?', text: `This ends the practice that is under way (${fmt(P.left)} left).`, yes: 'Keep the practice', no: 'Change it' },
+      (keep) => { if (!keep) { P = null; savePractice(); setMin(d); } });
+  };
   $('minLess').onclick = () => stepMin(-5);
   $('minMore').onclick = () => stepMin(5);
-  $('homeBtn').onclick = goHome;
+  $('homeBtn').onclick = confirmLeave;
+  $('askYes').onclick = () => answer(true);
+  $('askNo').onclick = () => answer(false);
   $('speakBtn').onclick = () => R && say(R.o.w);
   $('undoBtn').onclick = undo;
   $('clearBtn').onclick = clearAll;
@@ -777,7 +863,7 @@
   // A practice that is under way is kept across the reload.
   var updateReady = false;
   function canReloadNow() {
-    return $('home').classList.contains('active') && !R && !$('levelOverlay').classList.contains('active');
+    return $('home').classList.contains('active') && !R && !$('levelOverlay').classList.contains('active') && !askOpen();
   }
   function applyUpdate() {
     if (!canReloadNow()) { updateReady = true; return; }
@@ -786,14 +872,25 @@
     try { recent = JSON.parse(sessionStorage.getItem('sb-update-reloads') || '[]').filter((t) => Date.now() - t < 60000); } catch (e) { /* ignore */ }
     if (recent.length >= 3) { updateReady = false; return; }
     sessionStorage.setItem('sb-update-reloads', JSON.stringify([...recent, Date.now()]));
-    if (P && P.left > 0) sessionStorage.setItem('sb-practice', JSON.stringify({ left: P.left, words: P.words, best: P.best }));
+    savePractice();
+    sessionStorage.setItem('sb-update-reload', '1'); // the practice comes back without asking
     location.reload();
   }
-  try {
-    const kept = JSON.parse(sessionStorage.getItem('sb-practice') || 'null');
-    sessionStorage.removeItem('sb-practice');
-    if (kept && kept.left > 0) { P = { ...kept, shown: '' }; renderSessionPick(); }
-  } catch (e) { /* ignore */ }
+
+  // ---------- Saved practice on opening ----------
+  {
+    const saved = loadPractice();
+    const afterUpdate = sessionStorage.getItem('sb-update-reload');
+    sessionStorage.removeItem('sb-update-reload');
+    if (saved) {
+      P = { left: saved.left, words: saved.words, best: saved.best, startedAt: saved.startedAt, shown: '' };
+      renderSessionPick();
+      if (!afterUpdate) {
+        ask({ emoji: '⏱', title: 'Continue your practice?', text: `${fmt(P.left)} left`, yes: 'Continue ▶', no: 'Start a new practice' },
+          (yes) => { if (yes) startPlay(); else { P = null; savePractice(); renderSessionPick(); } });
+      }
+    }
+  }
 
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
     const hadController = !!navigator.serviceWorker.controller; // false on the very first install
@@ -811,5 +908,5 @@
   }
 
   // For automated tests only.
-  window.__sb = { get state() { return S; }, get round() { return R; }, get practice() { return P; }, get updateReady() { return updateReady; }, session, levelSpec, levelNews, MAX_LEVEL };
+  window.__sb = { get state() { return S; }, get round() { return R; }, get practice() { return P; }, get updateReady() { return updateReady; }, get asking() { return askOpen(); }, session, levelSpec, levelNews, MAX_LEVEL };
 })();

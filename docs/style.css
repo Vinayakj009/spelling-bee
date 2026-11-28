@@ -155,6 +155,11 @@ img { -webkit-user-drag: none; pointer-events: none; }
 .overlay-emoji { font-size: 72px; }
 .overlay-card h2 { font-size: 34px; margin: 6px 0; }
 .overlay-card p { font-size: 20px; color: var(--muted); margin: 0 0 20px; }
+.ask-overlay { z-index: 20; }
+.ask-btns { display: flex; flex-direction: column; align-items: center; gap: 14px; }
+.ask-btns .big-btn { font-size: 28px; padding: 16px 40px; min-width: 240px; }
+.ghost-btn { min-width: 240px; min-height: 56px; border-radius: 999px; background: #fff; border: 3px solid var(--tile-edge); font-size: 22px; font-weight: 800; color: var(--muted); }
+.ghost-btn[hidden] { display: none; }
 
 /* ---------- Settings ---------- */
 #settings { padding-bottom: 0; }
