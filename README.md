@@ -8,21 +8,37 @@ A phone app for practising spelling bee words. A picture appears, and the child 
 
 - **Letter tiles.** One empty box per letter. Tap a tile to fill the next box (tiles can be tapped again, so DRESS shows D R E S and you tap S twice), tap a filled box to send the letter back, or use Undo and Clear. The answer is checked when every box is full.
 - **Right:** green boxes and a little celebration. **Wrong:** wrong letters turn red, the right spelling is shown and read out, then one more try with the tiles shuffled. A second miss moves on.
-- **Levels** change by themselves: up after 8 of the last 10 words are right first time, down (gently) after 5 misses in 10.
+- **50 levels** that get harder a little at a time. The level changes by itself: up after 8 of the last 10 words are right first time, down (gently) after 5 misses in 10. Levels 10, 20, 30, 40 and 50 get a special celebration with horns, and the level-up screen says what changed.
 
-  | Level | Words | Tiles | Time per word |
-  |---|---|---|---|
-  | 1 | 4 letters | only the word's letters, once each | 5 min |
-  | 2 | up to 5 letters | only the word's letters, once each | 4 min |
-  | 3 | up to 6 letters | + 2 trick letters | 3 min |
-  | 4 | all words | + 4 trick letters | 2 min |
-  | 5 | all words | every letter A to Z | 1 min |
+  | Levels | Longest word | Trick letters | Hidden word length | Time per word |
+  |---|---|---|---|---|
+  | 1–4 | 4 letters | none | none | 5:00 → 4:45 |
+  | 5–12 | 5, then 6 letters (one more every 4 levels) | from level 7: 1, then 1 more every 2 levels | none | 4:45 → 4:00 |
+  | 13–28 | 7, 8, 9, then 10 letters | 4 → 11 | from level 21: 4% → 32% of words | 4:00 → 2:45 |
+  | 29–45 | all words | 12 → 20 | 36% → 100% of words | 2:45 → 1:30 |
+  | 46–50 | all words | every letter A to Z | every word | 1:15 → 1:00 |
 
-  From Level 4, some words don't show how many letters they have (half the words at Level 4, all at Level 5). He adds letters one by one and taps **✓ Done** to check.
+  Each level's settings come from one formula in `docs/app.js` (`levelSpec`). Examples:
+
+  | Level | Longest word | Trick letters | Hidden length | Time per word |
+  |---|---|---|---|---|
+  | 1 | 4 letters | none | 0% | 5:00 |
+  | 5 | 5 letters | none | 0% | 4:45 |
+  | 10 | 6 letters | 2 | 0% | 4:15 |
+  | 20 | 8 letters | 7 | 0% | 3:30 |
+  | 30 | all words | 12 | 40% | 2:45 |
+  | 40 | all words | 17 | 80% | 1:45 |
+  | 50 | all words | A to Z | 100% | 1:00 |
+
+  **Easier words mixed in:** from level 10, about 1 word in 5 is a short word (up to 5 letters) shown with the tiles of a level 15 lower and its letter boxes, for a quick win. It keeps the current level's timer and counts like any other word.
+
+  When the word length is hidden, the child adds letters one by one and taps **✓ Done** to check.
+
+  Progress saved with the old 5 levels is moved over once: 1 → 1, 2 → 5, 3 → 12, 4 → 30, 5 → 46.
 
 - **Missed words come back more often.** Each word sits in one of 5 boxes. A right first try moves it up a box, a miss sends it back to box 1, and low boxes are picked more often. A word missed today comes back again after 2 to 4 other words. New words come in about 5 at a time.
 - **Streak:** 🔥 shows how many words in a row were right first time. Horns play at 2, 4, 8, 16 and 32 in a row.
-- **Practice time:** set it on the home screen (5 to 60 minutes, 20 by default). The clock runs while he plays, pauses on the home screen or when the phone is locked, and ends the practice after the current word with a summary.
+- **Practice time:** set it on the home screen (5 to 60 minutes, 20 by default). The clock runs while the child plays, pauses on the home screen or when the phone is locked, and ends the practice after the current word with a summary.
 - The word timer pauses when the app is in the background. Progress is saved on the phone.
 - 🔊 says the word using the phone's own voice.
 

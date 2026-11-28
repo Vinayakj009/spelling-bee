@@ -3,15 +3,26 @@
   'use strict';
 
   // ---------- Config ----------
-  const LEVELS = {
-    // hideLen: share of words where the number of letters is not shown.
-    1: { maxLen: 4, traps: 0, minutes: 5, hideLen: 0, label: 'Short words' },
-    2: { maxLen: 5, traps: 0, minutes: 4, hideLen: 0, label: 'Words up to 5 letters' },
-    3: { maxLen: 6, traps: 2, minutes: 3, hideLen: 0, label: 'Longer words, and 2 trick letters' },
-    4: { maxLen: 99, traps: 4, minutes: 2, hideLen: 0.5, label: 'All the words and 4 trick letters. Some words hide how long they are' },
-    5: { maxLen: 99, traps: 'az', minutes: 1, hideLen: 1, label: 'Every letter A to Z, and you decide how long each word is' },
-  };
-  const MAX_LEVEL = 5;
+  // 50 levels. Each level's settings come from levelSpec(n); nothing is hand-written per level.
+  const MAX_LEVEL = 50;
+  const ALL_WORDS = 99;
+  const EASY_FROM = 10;     // from this level, about 1 word in 5 is an easier one
+  const EASY_SHARE = 0.2;
+  const EASY_MAX_LEN = 5;   // easier words have up to 5 letters...
+  const EASY_DROP = 15;     // ...and use the tiles and boxes of a level this much lower
+  function levelSpec(n) {
+    n = Math.min(MAX_LEVEL, Math.max(1, Math.round(n) || 1));
+    // Longest word: 4 letters for levels 1-4, then one more letter every 4 levels; all words from level 29.
+    const maxLen = n >= 29 ? ALL_WORDS : 4 + Math.floor((n - 1) / 4);
+    // Trick letters: none up to level 6, then floor((n - 5) / 2); the full A-Z from level 46.
+    const traps = n >= 46 ? 'az' : n <= 6 ? 0 : Math.floor((n - 5) / 2);
+    // Time per word: 5:00 at level 1 down to 1:00 at level 50, rounded to 15 seconds.
+    const secs = Math.round((300 - ((n - 1) * 240) / (MAX_LEVEL - 1)) / 15) * 15;
+    // Share of words that hide their length: 0 up to level 20, rising to all words at 45.
+    const hideLen = n <= 20 ? 0 : n >= 45 ? 1 : (n - 20) / 25;
+    const easyMix = n >= EASY_FROM ? EASY_SHARE : 0;
+    return { n, maxLen, traps, secs, hideLen, easyMix };
+  }
   const MAX_FREE = 14; // most letters allowed when the length is hidden
   const WINDOW = 10, UP_AT = 8, DOWN_AT = 5;
   const BOX_WEIGHT = [0, 5, 4, 3, 2, 1];
@@ -28,12 +39,21 @@
   const byWord = Object.fromEntries(WORDS.map((o) => [o.w, o]));
 
   // ---------- Saved progress ----------
-  const defaults = () => ({ level: 1, recent: [], boxes: {}, stats: {}, streak: 0, bestStreak: 0, settings: { autoSpeak: false, sound: true, sessionMin: 20 }, today: { date: '', words: 0 } });
+  const SCHEMA = 2; // 2 = 50 levels
+  const OLD_LEVEL_MAP = { 1: 1, 2: 5, 3: 12, 4: 30, 5: 46 }; // from the old 5 levels
+  const defaults = () => ({ v: SCHEMA, level: 1, recent: [], boxes: {}, stats: {}, streak: 0, bestStreak: 0, settings: { autoSpeak: false, sound: true, sessionMin: 20 }, today: { date: '', words: 0 } });
   let S = load();
   function load() {
     try {
       const s = JSON.parse(localStorage.getItem(STORE));
-      if (s && typeof s === 'object') return { ...defaults(), ...s, settings: { ...defaults().settings, ...(s.settings || {}) } };
+      if (s && typeof s === 'object') {
+        // Old saves (no schema version) used 5 levels: move them onto the 50-level scale once.
+        if (!s.v) {
+          s.level = OLD_LEVEL_MAP[s.level] || 1; s.recent = []; s.v = SCHEMA;
+          try { localStorage.setItem(STORE, JSON.stringify(s)); } catch (e) { /* ignore */ }
+        }
+        return { ...defaults(), ...s, settings: { ...defaults().settings, ...(s.settings || {}) } };
+      }
     } catch (e) { /* ignore */ }
     return defaults();
   }
@@ -121,15 +141,22 @@
 
   // ---------- Choosing the next word (Leitner boxes) ----------
   const session = { count: 0, last: null, again: [] };
-  const poolFor = (lvl) => WORDS.filter((o) => o.up.length <= LEVELS[lvl].maxLen);
+  const poolFor = (maxLen) => WORDS.filter((o) => o.up.length <= maxLen);
 
+  // Returns { o, easy }. easy = one of the easier words mixed in from level 10.
   function nextWord() {
     session.count++;
     // A word missed in this session comes back after 2 to 4 other words.
     const due = session.again.findIndex((a) => a.at <= session.count && a.w !== session.last);
-    if (due >= 0) return byWord[session.again.splice(due, 1)[0].w];
+    if (due >= 0) return { o: byWord[session.again.splice(due, 1)[0].w], easy: false };
 
-    const pool = poolFor(S.level);
+    const spec = levelSpec(S.level);
+    const easy = Math.random() < spec.easyMix;
+    return { o: pickFrom(poolFor(easy ? Math.min(EASY_MAX_LEN, spec.maxLen) : spec.maxLen)), easy };
+  }
+
+  // Leitner pick from a pool of words.
+  function pickFrom(pool) {
     // Bring in new words a few at a time, while fewer than NEW_BATCH are still being learned.
     const learning = pool.filter((o) => S.boxes[o.w] === 1).length;
     const unseen = shuffle(pool.filter((o) => !S.boxes[o.w]));
@@ -177,7 +204,7 @@
   // ---------- Tiles ----------
   // One tile per distinct letter; tiles never run out, so DRESS shows D R E S and S is tapped twice.
   function buildTiles(up, lvl) {
-    const traps = LEVELS[lvl].traps;
+    const traps = levelSpec(lvl).traps;
     if (traps === 'az') return ALPHABET.map((l) => ({ l }));
     const letters = [...new Set(up.split(''))];
     const extra = [];
@@ -198,13 +225,16 @@
   let R = null; // current round
 
   function startRound() {
-    const o = nextWord();
+    const { o, easy } = nextWord();
     session.last = o.w;
+    const spec = levelSpec(S.level);
+    // An easier word uses the tiles and boxes of a lower level, but this level's timer.
+    const tileLvl = easy ? Math.max(1, S.level - EASY_DROP) : S.level;
     R = {
-      o, up: o.up, lvl: S.level, attempt: 1, locked: false, recorded: false,
-      hidden: Math.random() < LEVELS[S.level].hideLen,
-      tiles: buildTiles(o.up, S.level), slots: [], history: [],
-      limit: LEVELS[S.level].minutes * 60000, elapsed: 0, lastTick: performance.now(), lastSec: null,
+      o, up: o.up, lvl: S.level, tileLvl, easy, attempt: 1, locked: false, recorded: false,
+      hidden: !easy && Math.random() < spec.hideLen, // easier words always show their boxes
+      tiles: buildTiles(o.up, tileLvl), slots: [], history: [],
+      limit: spec.secs * 1000, elapsed: 0, lastTick: performance.now(), lastSec: null,
     };
     R.slots = emptySlots();
     renderPicture();
@@ -360,7 +390,7 @@
     if (round !== R) return;
     if (R.attempt === 1) {
       R.attempt = 2;
-      R.tiles = buildTiles(R.up, R.lvl);
+      R.tiles = buildTiles(R.up, R.tileLvl);
       R.slots = emptySlots();
       R.history = [];
       R.locked = false;
@@ -412,17 +442,42 @@
     }
   }
 
+  const mmss = (secs) => Math.floor(secs / 60) + ':' + String(secs % 60).padStart(2, '0');
+  const trapText = (t) => (t === 'az' ? 'all 26 letters A to Z' : t ? `${t} trick letter${t > 1 ? 's' : ''}` : 'no trick letters');
+
+  // What got harder going from level a to level b (b = a + 1).
+  function levelNews(a, b) {
+    const A = levelSpec(a), B = levelSpec(b), news = [];
+    if (B.maxLen !== A.maxLen) news.push(B.maxLen >= ALL_WORDS ? 'All the words now' : `Words up to ${B.maxLen} letters now`);
+    if (B.traps !== A.traps) {
+      if (B.traps === 'az') news.push('Every letter A to Z now');
+      else if (!A.traps) news.push(`${B.traps} trick letter${B.traps > 1 ? 's' : ''} now`);
+      else { const d = B.traps - A.traps; news.push(`${d} more trick letter${d > 1 ? 's' : ''}`); }
+    }
+    if (B.hideLen !== A.hideLen) {
+      news.push(!A.hideLen ? 'Some words hide how long they are'
+        : B.hideLen >= 1 ? 'No word shows how long it is now'
+        : `${Math.round(B.hideLen * 100)}% of words hide how long they are`);
+    }
+    if (B.easyMix && !A.easyMix) news.push('Some easier words mixed in');
+    if (B.secs !== A.secs) news.push(`${mmss(B.secs)} per word`);
+    return news.length ? news.join('. ') + '.' : 'Keep going!';
+  }
+
   function showLevelChange(change) {
     R = null;
     overlayMode = 'level';
     const up = change > 0;
-    $('lvlEmoji').textContent = up ? '🏆' : '🌈';
-    $('lvlTitle').textContent = up ? 'Level up!' : "Let's practise!";
+    const big = up && S.level % 10 === 0; // Level 10, 20, 30, 40, 50
+    $('lvlEmoji').textContent = big ? '🎺🏆🎺' : up ? '🏆' : '🌈';
+    $('lvlTitle').textContent = big ? `Level ${S.level}!` : up ? 'Level up!' : "Let's practise!";
     $('lvlText').textContent = up
-      ? `You are now on Level ${S.level}. ${LEVELS[S.level].label}.`
+      ? `You are now on Level ${S.level} of ${MAX_LEVEL}. ${levelNews(S.level - 1, S.level)}`
       : `Let's do some Level ${S.level} words for a while. You're doing great!`;
+    $('levelOverlay').classList.toggle('big', big);
     $('levelOverlay').classList.add('active');
-    if (up) { sfx.level(); say('Level up!'); }
+    if (big) { sfx.horns(); say(`Level ${S.level}! Amazing!`); }
+    else if (up) { sfx.level(); say('Level up!'); }
   }
 
   const pick = (a) => a[rand(a.length)];
@@ -483,7 +538,9 @@
   // ---------- Home ----------
   function renderHome() {
     $('homeLevel').textContent = S.level;
-    $('homeStars').textContent = '★'.repeat(S.level) + '☆'.repeat(MAX_LEVEL - S.level);
+    // One star per 10 levels.
+    const stars = Math.ceil(S.level / 10);
+    $('homeStars').textContent = '★'.repeat(stars) + '☆'.repeat(5 - stars);
     $('statLearned').textContent = WORDS.filter((o) => (S.boxes[o.w] || 0) >= 3).length;
     $('statTotal').textContent = WORDS.length;
     $('statToday').textContent = S.today.date === todayKey() ? S.today.words : 0;
@@ -537,15 +594,8 @@
 
   // ---------- Settings (hold the bee for 1.5 s) ----------
   function renderSettings() {
-    const lp = $('levelPick');
-    lp.innerHTML = '';
-    for (let l = 1; l <= MAX_LEVEL; l++) {
-      const b = document.createElement('button');
-      b.textContent = l;
-      b.className = l === S.level ? 'on' : '';
-      b.onclick = () => { S.level = l; S.recent = []; save(); renderSettings(); };
-      lp.appendChild(b);
-    }
+    $('pickLevel').textContent = S.level;
+    $('pickLevelInfo').textContent = levelSummary(S.level);
     $('optSpeak').checked = S.settings.autoSpeak;
     $('optSound').checked = S.settings.sound;
     const hard = Object.entries(S.stats).filter(([, s]) => s.miss > 0)
@@ -563,15 +613,22 @@
   let statsSort = 'az';
   const pct = (st) => (st && st.right + st.miss ? Math.round((100 * st.right) / (st.right + st.miss)) : null);
 
-  function levelText(l) {
-    const L = LEVELS[l];
-    const words = L.maxLen >= 99 ? 'All the words' : `Words with up to ${L.maxLen} letters`;
-    const tiles = L.traps === 'az' ? 'all 26 letters A to Z' : L.traps ? `the word's letters plus ${L.traps} trick letters` : "only the word's letters";
-    const len = L.hideLen >= 1 ? 'No word shows how many letters it has; tap ✓ Done when finished.'
-      : L.hideLen > 0 ? `About ${Math.round(L.hideLen * 100)}% of words don't show how many letters they have.`
-      : 'Empty boxes show how many letters the word has.';
-    return `<b>Level ${l}</b>: ${words}. Tiles: ${tiles}. ${len} ${L.minutes} min per word.`;
+  // One line with the exact settings of level n.
+  function levelSummary(n) {
+    const L = levelSpec(n);
+    const words = L.maxLen >= ALL_WORDS ? 'all words' : `words up to ${L.maxLen} letters`;
+    return `Level ${L.n}: ${words}, ${trapText(L.traps)}, ${mmss(L.secs)} per word, ` +
+      `${Math.round(L.hideLen * 100)}% of words hide how long they are` +
+      (L.easyMix ? `, about 1 word in ${Math.round(1 / L.easyMix)} is an easier one.` : '.');
   }
+
+  const LEVEL_RANGES = [
+    ['1 to 4', "Short words of 4 letters. Only the word's letters as tiles, and boxes show how long the word is. Lots of time: 5:00 per word, then 4:45."],
+    ['5 to 12', 'Words get one letter longer every 4 levels (5, then 6 letters). Trick letters start at level 7 (1 at level 7, 2 at level 9, and so on).'],
+    ['13 to 28', 'Words grow to 7, 8, 9 and 10 letters. More trick letters every 2 levels. From level 21, some words hide how long they are.'],
+    ['29 to 45', 'All the words. Up to 20 trick letters. More and more words hide how long they are, until every word does at level 45.'],
+    ['46 to 50', 'Every letter A to Z as tiles, no word shows how long it is, and the time per word comes down to 1 minute at level 50.'],
+  ];
 
   function renderStats() {
     $('statsMin').textContent = S.settings.sessionMin;
@@ -598,7 +655,11 @@
       (asked ? `, ${right} of ${asked} right first time (${Math.round((100 * right) / asked)}%).` : '.') +
       ` Best streak: ${S.bestStreak || 0} in a row.`;
     // Levels
-    $('levelInfo').innerHTML = Object.keys(LEVELS).map((l) => `<div class="${+l === S.level ? 'on' : ''}">${levelText(+l)}${+l === S.level ? ' <i>(current level)</i>' : ''}</div>`).join('') +
+    $('levelInfo').innerHTML =
+      `<div class="on"><b>Now:</b> ${levelSummary(S.level)}</div>` +
+      LEVEL_RANGES.map(([r, t]) => `<div><b>Levels ${r}</b>: ${t}</div>`).join('') +
+      `<div><b>Easier words</b>: from level ${EASY_FROM}, about 1 word in ${Math.round(1 / EASY_SHARE)} is a short word (up to ${EASY_MAX_LEN} letters) with the tiles and boxes of a level ${EASY_DROP} lower, for a quick win. Time per word stays the same.</div>` +
+      `<div><b>Time per word</b> goes from 5:00 at level 1 down to 1:00 at level 50. Levels 10, 20, 30, 40 and 50 get a special celebration.</div>` +
       `<p class="hint">The level changes by itself: up after ${UP_AT} of the last ${WINDOW} words are right first time, down after ${DOWN_AT} misses in ${WINDOW}. You can also pick a level in grown-up settings.</p>`;
     renderInstall();
   }
@@ -684,6 +745,9 @@
   holdToOpen($('logo'), 1500, openSettings);
   $('gearBtn').onclick = openSettings;
   $('settingsBack').onclick = goHome;
+  const stepLevel = (d) => { S.level = Math.min(MAX_LEVEL, Math.max(1, S.level + d)); S.recent = []; save(); renderSettings(); };
+  $('levelLess').onclick = () => stepLevel(-1);
+  $('levelMore').onclick = () => stepLevel(1);
   $('openStats').onclick = () => { renderStats(); show('stats'); $('stats').querySelector('.settings-body').scrollTop = 0; };
   $('statsBack').onclick = () => { renderSettings(); show('settings'); };
   $('statsMinLess').onclick = () => stepMin(-5);
@@ -747,5 +811,5 @@
   }
 
   // For automated tests only.
-  window.__sb = { get state() { return S; }, get round() { return R; }, get practice() { return P; }, get updateReady() { return updateReady; }, session, LEVELS };
+  window.__sb = { get state() { return S; }, get round() { return R; }, get practice() { return P; }, get updateReady() { return updateReady; }, session, levelSpec, levelNews, MAX_LEVEL };
 })();

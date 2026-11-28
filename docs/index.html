@@ -27,7 +27,7 @@
   </header>
   <div class="level-card">
     <div class="level-label">Level</div>
-    <div id="homeLevel" class="level-num">1</div>
+    <div class="level-line"><span id="homeLevel" class="level-num">1</span><span class="level-of">of 50</span></div>
     <div id="homeStars" class="stars"></div>
   </div>
   <div class="play-area">
@@ -139,8 +139,13 @@
   <div class="settings-body">
     <button id="openStats" class="wide-btn">📊 Words, stats &amp; practice time</button>
     <h3>Level</h3>
-    <div id="levelPick" class="level-pick"></div>
-    <p class="hint">Levels change by themselves: up after 8 of the last 10 words are right first time, down after 5 misses in 10. From Level 4, some words don't show how many letters they have (half the words at Level 4, all of them at Level 5).</p>
+    <div class="session-pick level-step">
+      <button id="levelLess" class="step-btn" aria-label="Lower level">−</button>
+      <b>Level <span id="pickLevel">1</span> of 50</b>
+      <button id="levelMore" class="step-btn" aria-label="Higher level">+</button>
+    </div>
+    <p id="pickLevelInfo" class="hint"></p>
+    <p class="hint">Levels change by themselves: up after 8 of the last 10 words are right first time, down after 5 misses in 10. The full level guide is in Words, stats &amp; practice time.</p>
 
     <h3>Options</h3>
     <label class="toggle"><input type="checkbox" id="optSpeak"> Say each new word out loud</label>

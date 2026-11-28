@@ -49,6 +49,10 @@ img { -webkit-user-drag: none; pointer-events: none; }
 .level-label { font-size: 18px; color: var(--muted); font-weight: 700; text-transform: uppercase; letter-spacing: 2px; }
 .level-num { font-size: 64px; font-weight: 800; line-height: 1.1; }
 .stars { font-size: 26px; letter-spacing: 4px; }
+.level-line { display: flex; align-items: baseline; justify-content: center; gap: 8px; }
+.level-of { font-size: 22px; font-weight: 800; color: var(--muted); }
+.level-step b { min-width: 140px; text-align: center; }
+#levelOverlay.big .overlay-emoji { font-size: 56px; animation: boom .5s ease 4; }
 .big-btn {
   background: var(--right); color: #fff; font-size: 34px; font-weight: 800;
   padding: 18px 56px; border-radius: 999px; box-shadow: 0 6px 0 #2A8F42;
