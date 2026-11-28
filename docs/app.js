@@ -39,7 +39,8 @@
   const WINDOW = 10, UP_AT = 8, DOWN_AT = 5;
   const BOX_WEIGHT = [0, 5, 4, 3, 2, 1];
   const NEW_BATCH = 5;
-  const BEE_DAY = new Date(2026, 11, 12); // 12 December 2026
+  const OLD_BEE_DATE = '2026-12-12'; // the date the app used to have built in; kept for existing users
+  const HISTORY_DAYS = 60;           // daily practice history older than this is dropped
   const STORE = 'spellingbee.v1';
   const LOOKALIKE = {
     A: 'EO', B: 'DP', C: 'KS', D: 'BP', E: 'AI', F: 'TV', G: 'JQ', H: 'NM', I: 'LJ', J: 'GI', K: 'CX', L: 'IT', M: 'NW',
@@ -53,7 +54,7 @@
   // ---------- Saved progress ----------
   const SCHEMA = 2; // 2 = 50 levels
   const OLD_LEVEL_MAP = { 1: 1, 2: 5, 3: 12, 4: 30, 5: 46 }; // from the old 5 levels
-  const defaults = () => ({ v: SCHEMA, level: 1, recent: [], boxes: {}, stats: {}, streak: 0, bestStreak: 0, settings: { autoSpeak: false, sound: true, sessionMin: 20 }, today: { date: '', words: 0 } });
+  const defaults = () => ({ v: SCHEMA, level: 1, recent: [], boxes: {}, stats: {}, streak: 0, bestStreak: 0, settings: { autoSpeak: false, sound: true, sessionMin: 20, beeDate: null }, today: { date: '', words: 0 }, dailySecs: {}, dailyWords: {}, onboarded: false });
   let S = load();
   function load() {
     try {
@@ -62,6 +63,13 @@
         // Old saves (no schema version) used 5 levels: move them onto the 50-level scale once.
         if (!s.v) {
           s.level = OLD_LEVEL_MAP[s.level] || 1; s.recent = []; s.v = SCHEMA;
+          try { localStorage.setItem(STORE, JSON.stringify(s)); } catch (e) { /* ignore */ }
+        }
+        // Saves from before the first-run setup existed: skip the setup and keep the old bee date.
+        if (s.onboarded === undefined) {
+          s.onboarded = true;
+          s.settings = s.settings || {};
+          if (s.settings.beeDate === undefined) s.settings.beeDate = OLD_BEE_DATE;
           try { localStorage.setItem(STORE, JSON.stringify(s)); } catch (e) { /* ignore */ }
         }
         return { ...defaults(), ...s, settings: { ...defaults().settings, ...(s.settings || {}) } };
@@ -75,7 +83,12 @@
   const $ = (id) => document.getElementById(id);
   const rand = (n) => Math.floor(Math.random() * n);
   const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = rand(i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a; };
-  const todayKey = () => new Date().toISOString().slice(0, 10);
+  // Local calendar date as YYYY-MM-DD (not UTC, so a day starts at local midnight).
+  const dayKey = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  const todayKey = () => dayKey(new Date());
+  const keyToDate = (k) => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d); };
+  const shortDate = (d) => d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+  const mins = (secs) => Math.round(secs / 60);
   const fmt = (ms) => { const s = Math.max(0, Math.ceil(ms / 1000)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -209,6 +222,7 @@
     }
     if (S.today.date !== todayKey()) S.today = { date: todayKey(), words: 0 };
     S.today.words++;
+    S.dailyWords[todayKey()] = (S.dailyWords[todayKey()] || 0) + 1;
     if (P) P.words++;
     renderStreak();
     S.recent.push(!!firstTryRight);
@@ -544,11 +558,28 @@
 
   // ---------- Timer (pauses when the app is hidden) ----------
   let lastFrame = performance.now();
+  let activeMs = 0, unsavedSecs = 0;
+  function pruneHistory() {
+    const cutoff = new Date(); cutoff.setDate(cutoff.getDate() - HISTORY_DAYS);
+    const c = dayKey(cutoff);
+    for (const m of [S.dailySecs, S.dailyWords]) for (const k of Object.keys(m)) if (k < c) delete m[k];
+  }
   function tick() {
     requestAnimationFrame(tick);
     const now = performance.now();
     const dt = now - lastFrame;
     lastFrame = now;
+    // Daily practice time: counts only while actually playing (play screen showing, app visible, no popup).
+    if ($('play').classList.contains('active') && !document.hidden && !$('levelOverlay').classList.contains('active') && !askOpen()) {
+      activeMs += Math.min(dt, 1000);
+      if (activeMs >= 1000) {
+        const whole = Math.floor(activeMs / 1000);
+        activeMs -= whole * 1000;
+        const k = todayKey();
+        S.dailySecs[k] = (S.dailySecs[k] || 0) + whole;
+        if ((unsavedSecs += whole) >= 5) { unsavedSecs = 0; save(); }
+      }
+    }
     // Practice session clock: runs while on the play screen and the app is visible.
     if (P && P.left > 0 && $('play').classList.contains('active') && !document.hidden && !$('levelOverlay').classList.contains('active') && !askOpen()) {
       P.left -= Math.min(dt, 1000);
@@ -578,6 +609,7 @@
     if (document.hidden) {
       if ('speechSynthesis' in window) speechSynthesis.cancel();
       savePractice();
+      save();
     } else if ($('play').classList.contains('active') && R && !askOpen() && !$('levelOverlay').classList.contains('active')) {
       // Back from the background in the middle of a game: wait until the child is ready.
       ask({ emoji: '⏸️', title: 'Paused', text: P && P.left > 0 ? `${fmt(P.left)} left in this practice.` : 'Ready when you are.', yes: 'Continue ▶' });
@@ -593,9 +625,22 @@
     $('homeStars').textContent = '★'.repeat(stars) + '☆'.repeat(5 - stars);
     $('statLearned').textContent = WORDS.filter((o) => (S.boxes[o.w] || 0) >= 3).length;
     $('statTotal').textContent = WORDS.length;
-    $('statToday').textContent = S.today.date === todayKey() ? S.today.words : 0;
-    const days = Math.ceil((BEE_DAY - new Date(new Date().toDateString())) / 86400000);
-    $('statCountdown').textContent = days > 1 ? `${days} days to the spelling bee 🐝` : days === 1 ? 'Spelling bee is tomorrow! 🐝' : days === 0 ? 'Spelling bee day! Good luck! 🍀' : '';
+    const k = todayKey();
+    const w = S.dailyWords[k] || 0;
+    $('statToday').textContent = `Today: ${mins(S.dailySecs[k] || 0)} min practised · ${w} word${w === 1 ? '' : 's'}`;
+    $('statCountdown').textContent = beeLine();
+  }
+
+  // "Spelling bee: Sat 12 Dec · 14 days to go", or "Practising for fun" when there is no date (or it has passed).
+  function beeLine() {
+    const b = S.settings.beeDate;
+    if (!b) return 'Practising for fun 🐝';
+    const d = keyToDate(b);
+    const days = Math.round((d - keyToDate(todayKey())) / 86400000);
+    if (days < 0) return 'Practising for fun 🐝';
+    if (days === 0) return 'Spelling bee is today! Good luck! 🍀';
+    if (days === 1) return `Spelling bee: ${shortDate(d)} · tomorrow! 🐝`;
+    return `Spelling bee: ${shortDate(d)} · ${days} days to go 🐝`;
   }
 
   // ---------- Practice session (e.g. 20 minutes) ----------
@@ -683,6 +728,8 @@
     $('pickLevel').textContent = S.level;
     $('pickLevelInfo').textContent = levelSummary(S.level);
     $('gateNote').textContent = `Levels ${GATE_LEVEL} to ${MAX_LEVEL} unlock by themselves when every word is at 70% or higher (${WORDS.length - gateBlockers().length} of ${WORDS.length} now). You can still set any level here.`;
+    $('beeDate').value = S.settings.beeDate || '';
+    $('beeDateInfo').textContent = S.settings.beeDate ? beeLine() : 'No date set: just practising.';
     $('optSpeak').checked = S.settings.autoSpeak;
     $('optSound').checked = S.settings.sound;
     const hard = Object.entries(S.stats).filter(([, s]) => s.miss > 0)
@@ -741,6 +788,7 @@
     $('statsSummary').textContent = `${WORDS.length} words in the game. ${tried.length} tried so far` +
       (asked ? `, ${right} of ${asked} right first time (${Math.round((100 * right) / asked)}%).` : '.') +
       ` Best streak: ${S.bestStreak || 0} in a row.`;
+    renderHistory();
     $('gateLine').textContent = `A to Z levels: ${WORDS.length - gateBlockers().length} of ${WORDS.length} words at 70% or higher.`;
     // Levels
     $('levelInfo').innerHTML =
@@ -750,6 +798,35 @@
       `<div><b>Time per word</b> goes from 5:00 at level 1 down to 1:00 at level 50. Levels 10, 20, 30, 40 and 50 get a special celebration.</div>` +
       `<p class="hint">The level changes by itself: up after ${UP_AT} of the last ${WINDOW} words are right first time, down after ${DOWN_AT} misses in ${WINDOW}. You can also pick a level in grown-up settings.</p>`;
     renderInstall();
+  }
+
+  // "Last 30 days": a bar per day (oldest on the left, today on the right), plus totals.
+  function renderHistory() {
+    const today = new Date();
+    const days = [];
+    for (let i = 29; i >= 0; i--) { const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() - i); const k = dayKey(d); days.push({ k, d, s: S.dailySecs[k] || 0, w: S.dailyWords[k] || 0, i }); }
+    const max = Math.max(60, ...days.map((x) => x.s));
+    const chart = $('historyChart');
+    chart.innerHTML = days.map((x, idx) => {
+      const h = x.s ? Math.max(4, Math.round((x.s / max) * 100)) : 0;
+      const label = x.i % 7 === 0 ? (x.i === 0 ? 'Today' : x.d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })) : '';
+      return `<button class="hbar${x.i === 0 ? ' today' : ''}" data-idx="${idx}" aria-label="${shortDate(x.d)}: ${mins(x.s)} minutes">` +
+        `<span class="hfill" style="height:${h}%"></span><span class="hlabel">${label}</span></button>`;
+    }).join('');
+    const showDay = (x) => { $('historyDetail').textContent = `${shortDate(x.d)}: ${mins(x.s)} min · ${x.w} word${x.w === 1 ? '' : 's'}`; };
+    chart.onclick = (e) => {
+      const b = e.target.closest('.hbar'); if (!b) return;
+      chart.querySelectorAll('.hbar.sel').forEach((el) => el.classList.remove('sel'));
+      b.classList.add('sel'); showDay(days[+b.dataset.idx]);
+    };
+    showDay(days[29]);
+    const played = days.filter((x) => x.s > 0);
+    const total = days.reduce((t, x) => t + x.s, 0);
+    // Daily streak: days in a row with any practice, counting back from today (or from yesterday if today has none yet).
+    let streak = 0, d = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+    if (!S.dailySecs[dayKey(d)]) d.setDate(d.getDate() - 1);
+    while (S.dailySecs[dayKey(d)]) { streak++; d.setDate(d.getDate() - 1); }
+    $('historyTotals').textContent = `Total: ${mins(total)} min in 30 days · Average: ${played.length ? mins(total / played.length) : 0} min on days played (${played.length}) · Daily streak: ${streak} day${streak === 1 ? '' : 's'}`;
   }
 
   // Install as an app (PWA)
@@ -815,6 +892,23 @@
     ['touchend', 'touchcancel', 'mouseup', 'mouseleave'].forEach((ev) => el.addEventListener(ev, cancel));
   }
 
+  // ---------- First-run setup ----------
+  function openSetup() {
+    $('setupDate').value = S.settings.beeDate || '';
+    $('setupMin').textContent = S.settings.sessionMin;
+    setupStep(1);
+    show('setup');
+  }
+  function setupStep(n) {
+    $('setupStep1').hidden = n !== 1;
+    $('setupStep2').hidden = n !== 2;
+    $('setupNext').disabled = !$('setupDate').value;
+  }
+  function finishSetup() {
+    S.onboarded = true; save();
+    goHome();
+  }
+
   // ---------- Popup (Yes / No) ----------
   let askCb = null;
   function askOpen() { return $('askOverlay').classList.contains('active'); }
@@ -853,9 +947,20 @@
     if (screen === 'play') { pushNav(); confirmLeave(); } // one back press never leaves the game
     else if (screen === 'stats') { renderSettings(); show('settings'); }
     else if (screen === 'settings') goHome();
+    else if (screen === 'setup') pushNav(); // finish the setup first
   });
 
   // ---------- Wire up ----------
+  $('setupDate').oninput = $('setupDate').onchange = () => { $('setupNext').disabled = !$('setupDate').value; };
+  $('setupNext').onclick = () => { S.settings.beeDate = $('setupDate').value || null; save(); setupStep(2); };
+  $('setupNoDate').onclick = () => { S.settings.beeDate = null; save(); setupStep(2); };
+  $('setupMinLess').onclick = () => { setMin(-5); $('setupMin').textContent = S.settings.sessionMin; };
+  $('setupMinMore').onclick = () => { setMin(5); $('setupMin').textContent = S.settings.sessionMin; };
+  $('setupBack').onclick = () => setupStep(1);
+  $('setupGo').onclick = finishSetup;
+  $('rerunSetup').onclick = openSetup;
+  $('beeDate').onchange = () => { S.settings.beeDate = $('beeDate').value || null; save(); renderSettings(); };
+  $('beeNoDate').onclick = () => { S.settings.beeDate = null; save(); renderSettings(); };
   $('startBtn').onclick = startPlay;
   const setMin = (d) => { S.settings.sessionMin = Math.min(60, Math.max(5, S.settings.sessionMin + d)); save(); renderSessionPick(); $('statsMin').textContent = S.settings.sessionMin; };
   const stepMin = (d) => {
@@ -903,9 +1008,11 @@
   document.addEventListener('contextmenu', (e) => e.preventDefault());
   window.addEventListener('resize', () => R && renderTiles());
 
+  pruneHistory();
   renderHome();
   renderSessionPick();
   requestAnimationFrame(tick);
+  if (!S.onboarded) openSetup();
 
   // ---------- Updates ----------
   // A new version takes over in the background (sw.js: skipWaiting + clients.claim). When it does,

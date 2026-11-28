@@ -42,7 +42,7 @@
   </div>
   <div class="home-stats">
     <div><b id="statLearned">0</b> of <b id="statTotal">0</b> words learned</div>
-    <div><b id="statToday">0</b> words today</div>
+    <div id="statToday">Today: 0 min practised · 0 words</div>
     <div id="statCountdown"></div>
   </div>
 </section>
@@ -99,6 +99,11 @@
     <h3>Install the app</h3>
     <button id="installBtn" class="wide-btn">📲 Install app</button>
     <p id="installHint" class="hint"></p>
+
+    <h3>Last 30 days</h3>
+    <div id="historyChart" class="history-chart"></div>
+    <p id="historyDetail" class="hint history-detail"></p>
+    <p id="historyTotals" class="hint"></p>
 
     <h3>Words in the game</h3>
     <p id="statsSummary" class="hint"></p>
@@ -162,6 +167,13 @@
     <p id="gateNote" class="hint"></p>
     <p class="hint">Levels change by themselves: up after 8 of the last 10 words are right first time, down after 5 misses in 10. The full level guide is in Words, stats &amp; practice time.</p>
 
+    <h3>Spelling bee date</h3>
+    <div class="bee-date">
+      <input type="date" id="beeDate" aria-label="Spelling bee date">
+      <button id="beeNoDate" class="small-btn">Just practising (no date)</button>
+    </div>
+    <p id="beeDateInfo" class="hint"></p>
+
     <h3>Options</h3>
     <label class="toggle"><input type="checkbox" id="optSpeak"> Say each new word out loud</label>
     <label class="toggle"><input type="checkbox" id="optSound"> Sounds</label>
@@ -176,6 +188,32 @@
     <h3>About</h3>
     <p class="hint" id="offlineState">Checking offline status…</p>
     <p class="hint">Pictures: <a href="https://openmoji.org" target="_blank" rel="noopener">OpenMoji</a>, the open-source emoji project, licensed CC BY-SA 4.0. A few pictures were drawn for this app.</p>
+    <p><button id="rerunSetup" class="link-btn">Run setup again</button></p>
+  </div>
+</section>
+
+<!-- First-run setup -->
+<section id="setup" class="screen">
+  <div class="setup-card">
+    <img src="icons/bee.svg" alt="" class="setup-bee">
+    <div id="setupStep1">
+      <p class="setup-step">Step 1 of 2</p>
+      <h2>Is there a spelling bee coming up?</h2>
+      <input type="date" id="setupDate" aria-label="Spelling bee date">
+      <button id="setupNext" class="big-btn" disabled>Next ▶</button>
+      <button id="setupNoDate" class="ghost-btn">Just practising</button>
+    </div>
+    <div id="setupStep2" hidden>
+      <p class="setup-step">Step 2 of 2</p>
+      <h2>How long should each practice be?</h2>
+      <div class="session-pick setup-min">
+        <button id="setupMinLess" class="step-btn" aria-label="Less time">−</button>
+        <b><span id="setupMin">20</span> min</b>
+        <button id="setupMinMore" class="step-btn" aria-label="More time">+</button>
+      </div>
+      <button id="setupGo" class="big-btn">Let's go!</button>
+      <button id="setupBack" class="link-btn">← Back</button>
+    </div>
   </div>
 </section>
 

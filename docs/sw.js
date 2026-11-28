@@ -1,6 +1,6 @@
 // Service worker: caches every file of the app on first visit so it works with no internet.
 // BUILD-START (written by scripts/build.mjs)
-const VERSION = 'a7f4c818b7';
+const VERSION = '5de4dfb0f3';
 const ASSETS = [
  "./",
  "app.js",

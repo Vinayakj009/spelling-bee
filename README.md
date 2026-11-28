@@ -45,7 +45,14 @@ A phone app for practising spelling bee words. A picture appears, and the child 
 - The word timer pauses when the app is in the background. Progress is saved on the phone.
 - 🔊 says the word using the phone's own voice.
 
+- **Home screen** shows today's practice ("Today: 23 min practised · 41 words") and the spelling bee date with a countdown ("Spelling bee: Sat 12 Dec · 14 days to go"), or "Practising for fun" when there is no date.
+- **First-run setup:** the first time the app is opened it asks two things: is there a spelling bee coming up (pick the date, or "Just practising"), and how long each practice should be. "Run setup again" is at the bottom of grown-up settings.
+
 **Grown-up settings:** on the home screen, tap the ⚙️ button in the top-right corner (or press and hold the bee for 1.5 seconds). You can set the level, turn on "say each new word", see the most-missed words, and reset progress.
+
+**Spelling bee date:** set or clear it in grown-up settings ("Just practising (no date)").
+
+**Practice history:** the Words & stats screen has a "Last 30 days" bar chart of minutes practised per day (tap a bar for that day's minutes and words), with the total for 30 days, the average on days played, and the daily streak. Time counts only while actually playing: not on the home screen, behind a popup, or in the background. Days older than 60 days are dropped.
 
 **Words & stats:** in grown-up settings, tap **📊 Words, stats & practice time**. This screen shows:
 - every word in the game, with how many times it was asked, how many times it was right first time, and the accuracy % (sort A–Z, by "needs practice", or by most asked);
