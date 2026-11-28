@@ -146,10 +146,11 @@
   }
 
   // ---------- Tiles ----------
+  // One tile per distinct letter; tiles never run out, so DRESS shows D R E S and S is tapped twice.
   function buildTiles(up, lvl) {
     const traps = LEVELS[lvl].traps;
-    if (traps === 'az') return ALPHABET.map((l) => ({ l, used: false }));
-    const letters = up.split('');
+    if (traps === 'az') return ALPHABET.map((l) => ({ l }));
+    const letters = [...new Set(up.split(''))];
     const extra = [];
     if (traps) {
       const inWord = new Set(letters);
@@ -157,10 +158,11 @@
       const other = shuffle(ALPHABET.filter((l) => !inWord.has(l) && !like.includes(l)));
       extra.push(...[...like, ...other].slice(0, traps));
     }
+    const inOrder = letters.join('');
     let tiles;
     let guard = 0;
-    do { tiles = shuffle([...letters, ...extra]); } while (tiles.join('').startsWith(up) && ++guard < 20);
-    return tiles.map((l) => ({ l, used: false }));
+    do { tiles = shuffle([...letters, ...extra]); } while (tiles.join('').startsWith(inOrder) && ++guard < 20);
+    return tiles.map((l) => ({ l }));
   }
 
   // ---------- Round state ----------
@@ -219,7 +221,7 @@
     el.innerHTML = '';
     R.tiles.forEach((t, i) => {
       const b = document.createElement('button');
-      b.className = 'tile' + (t.used ? ' used' : '');
+      b.className = 'tile';
       b.textContent = t.l;
       b.setAttribute('aria-label', 'Letter ' + t.l);
       b.onclick = () => tapTile(i);
@@ -234,16 +236,12 @@
   }
 
   // ---------- Interaction ----------
-  const reusable = () => LEVELS[R.lvl].traps === 'az';
-
   function tapTile(i) {
     if (!R || R.locked) return;
     const t = R.tiles[i];
-    if (t.used) return;
     const slot = R.slots.findIndex((s) => !s);
     if (slot < 0) return;
     R.slots[slot] = { l: t.l, tile: i };
-    if (!reusable()) t.used = true;
     R.history.push(slot);
     sfx.tap();
     renderAll();
@@ -253,7 +251,6 @@
   function freeSlot(i) {
     const s = R.slots[i];
     if (!s) return;
-    R.tiles[s.tile].used = false;
     R.slots[i] = null;
     R.history = R.history.filter((h) => h !== i);
   }

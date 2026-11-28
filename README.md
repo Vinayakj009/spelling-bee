@@ -6,14 +6,14 @@ A phone app for practising spelling bee words. A picture appears, and the child 
 
 ## How it works
 
-- **Letter tiles.** One empty box per letter. Tap a tile to fill the next box, tap a filled box to send the letter back, or use Undo and Clear. The answer is checked when every box is full.
+- **Letter tiles.** One empty box per letter. Tap a tile to fill the next box (tiles can be tapped again, so DRESS shows D R E S and you tap S twice), tap a filled box to send the letter back, or use Undo and Clear. The answer is checked when every box is full.
 - **Right:** green boxes and a little celebration. **Wrong:** wrong letters turn red, the right spelling is shown and read out, then one more try with the tiles shuffled. A second miss moves on.
 - **Levels** change by themselves: up after 8 of the last 10 words are right first time, down (gently) after 5 misses in 10.
 
   | Level | Words | Tiles | Time per word |
   |---|---|---|---|
-  | 1 | 4 letters | only the word's letters | 5 min |
-  | 2 | up to 5 letters | only the word's letters | 4 min |
+  | 1 | 4 letters | only the word's letters, once each | 5 min |
+  | 2 | up to 5 letters | only the word's letters, once each | 4 min |
   | 3 | up to 6 letters | + 2 trick letters | 3 min |
   | 4 | all words | + 4 trick letters | 2 min |
   | 5 | all words | every letter A to Z | 1 min |
